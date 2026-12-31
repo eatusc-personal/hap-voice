@@ -10,7 +10,12 @@
 # Exit 0 = all good. Otherwise every problem is on a line starting "PROBLEM:",
 # and the caller of this script must tell a person.
 cd "$(dirname "$0")/.." || exit 1
-export PATH="/opt/homebrew/bin:$PATH"
+# Start clean: the job that calls this exports its own DATABASE_URL and keys,
+# and they would win over this app's .env.local.
+if [ -z "$SYNC_CLEAN" ]; then
+  exec env -i SYNC_CLEAN=1 HOME="$HOME" USER="$USER" TMPDIR="${TMPDIR:-/tmp}" LIBRARY_NO_ALERT="$LIBRARY_NO_ALERT" \
+    PATH="/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin" "$PWD/bin/sync-agent.sh"
+fi
 STATE=.sync-state; mkdir -p $STATE
 BAD=0
 problem() { echo "PROBLEM: $1"; BAD=1; }
