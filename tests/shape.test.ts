@@ -63,7 +63,9 @@ describe("shapeReply", () => {
   })
   it("hangs up only after a goodbye", () => {
     expect(shapeReply("We are in California. [END]", chat("Hello?", "Where are you?"))).toBe("We are in California.")
-    expect(shapeReply("Goodbye.", chat("Hello?", "That's all, bye."))).toBe("Goodbye. [END]")
+    expect(shapeReply("Goodbye. [END]", chat("Hello?", "That's all, bye."))).toBe("Goodbye. [END]")
+    expect(shapeReply("Of course. What's your name? [END]", chat("Hello?", "No thanks, I'd rather leave a message."))).not.toContain("[END]")
+    expect(shapeReply("I'll pass that along. Have a great day!", chat("Hello?", "That's all correct. I have one more question."))).not.toContain("[END]")
   })
 })
 
@@ -126,6 +128,7 @@ describe("reviewed cases", () => {
     ]
     for (const [said, reply] of keep) expect(shapeReply(reply, h(said))).toBe(reply)
     expect(directReply(chat(ASK, "Two one three, five five five, oh."))).toContain("all ten digits")
+    expect(directReply(chat(ASK, "Two one three five five five zero."))).toContain("all ten digits")
   })
   it("handles the last reviewed cases", () => {
     const again = directReply(chat(ASK, "213-555-0"))!

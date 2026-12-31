@@ -75,10 +75,9 @@ function phoneReply(said: string, asked: string, before: string): string | null 
   if (d.length === 3 && asked !== AGAIN && /area code/i.test(asked) && had.length === 1 && had[0].length === 7) return readBack(d + had[0])
   if (!wanted && d.length !== 7) return null
   if (d.length === 3) return asked === AGAIN ? AGAIN : REST
-  // "213 555 0": a pause inside the number, not a missing area code.
-  const groups = said.split(/[,.;-]+/).map((g) => spokenDigits(g).digits.length).filter(Boolean)
-  const paused = /\d{3}\D+\d{3}\D+\d\b/.test(said) || (groups.length > 2 && groups.at(-1)! < 3)
-  if (d.length === 7) return areaCode || paused ? AGAIN : AREA
+  // Only "555 0147" is surely a number without its area code. Seven digits said
+  // any other way may be a pause inside a longer number.
+  if (d.length === 7) return !areaCode && /(^|\D)\d{3}\D{0,2}\d{4}(\D|$)/.test(said) ? AREA : AGAIN
   return d.length > 3 && d.length < 10 ? AGAIN : null
 }
 
@@ -98,8 +97,6 @@ export function directReply(history: Turn[]): string | null {
 const FILLER_LINE = /^(is there (something|anything) (else|specific)( (i|we) can (help|assist)( you)?( with)?| you (need|want|would like)( to know)?( or need help with)?)?( today)?|can i help you with anything else( today)?|would you like (more|any more) (details|information)( (about|on) (it|this|that|either one))?|would you like to (know|hear) more|let me know if you (want|need|would like|have) (more|any|any more|any other) (details|information|questions))[?.!]*$/i
 // Then "anything else?" is the right thing to ask.
 const TOOK_MESSAGE = /\b(message|pass|team|sorry|don't have|can't)\b/i
-const SELLING = /\b(offer(ing)? you|great deal|your (business|google) listing|pre-?approved|our (seo|services|solutions))\b/i
-const BYE = /\b(good)?bye\b|adi[oó]s|\b(that's|that is) (all|it)\b|have a (good|great|nice)|\bno,? thank|nothing else|i'm (good|all set)|take care(?! of)/i
 const count = (s: string) => s.split(/\s+/).filter(Boolean).length
 
 // Pages the model may say without their dashes. They do not open without them.
@@ -144,9 +141,9 @@ export function shapeReply(reply: string, history: Turn[]): string {
   }
   const out = parts.join(" ")
 
-  // Never hang up on someone who did not say goodbye and is not selling.
-  const saysBye = /(\b(good)?bye|adi[oó]s|take care|have a (good|great|nice|wonderful) \w+)[\s.!]*$/i.test(out)
-  if (end && !saysBye && !BYE.test(said)) end = false
-  if (!end && saysBye && !/\?/.test(said + out) && (BYE.test(said) || SELLING.test(said))) end = true
+  // Never hang up while asking something, or unless one of the two said goodbye.
+  const weSaidBye = /(\b(good)?bye|adi[oó]s|take care|have a (good|great|nice|wonderful) \w+)[\s.!]*$/i.test(out)
+  const theySaidBye = /\b(good)?bye[\s.!]*$/i.test(said)
+  if (out.includes("?") || (out && !weSaidBye && !theySaidBye)) end = false
   return end ? `${out || "Goodbye."} ${END}` : out
 }
