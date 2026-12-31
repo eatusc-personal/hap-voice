@@ -593,7 +593,7 @@
     ]
   },
   "audit-retention": {
-    "when": "How long do you keep my uploaded ad report after the audit?",
+    "when": "How long do you keep my uploaded ad report after the audit? Not files sent for the one-time fix.",
     "say": "We delete your uploaded report within 90 days, or sooner if you ask us to.",
     "facts": [
       "We delete the uploaded report within 90 days, or sooner if asked."
@@ -780,7 +780,7 @@
     ]
   },
   "amazon-sponsored-products": {
-    "when": "Do you manage Amazon Sponsored Products campaigns?",
+    "when": "Do you manage Amazon Sponsored Products campaigns? Not what the one-time fix includes.",
     "say": "Yes, we build and manage Amazon Sponsored Products campaigns, and adjust bids based on performance.",
     "facts": [
       "We build, manage, and optimize advertising campaigns across major e-commerce platforms.",
@@ -807,7 +807,7 @@
     ]
   },
   "walmart-search": {
-    "when": "Do you run Walmart Search Ads?",
+    "when": "Do you run Walmart Search Ads? Not what the one-time fix includes.",
     "say": "Yes, we manage Walmart Search Ads and adjust bids based on performance and suggested bid ranges.",
     "facts": [
       "Walmart Search and Display Ads management",
@@ -893,7 +893,7 @@
     ]
   },
   "inventory-disputes": {
-    "when": "Can you help recover money for missing inventory from an Amazon removal order?",
+    "when": "Can you help recover money for missing inventory from an Amazon removal order? Not shipments sent in to Amazon.",
     "say": "Yes, we compare shipment records with what you received and can submit a reimbursement dispute for missing units. Amazon decides the claim.",
     "facts": [
       "For an Amazon removal order, we compare the shipment and tracking records with what the seller actually received.",
@@ -1178,7 +1178,7 @@
     ]
   },
   "live-receptionist": {
-    "when": "What does your own live AI receptionist do? Not the appointment booking demo.",
+    "when": "What does your own live AI receptionist do? Not the appointment booking demo. Not our website assistant.",
     "say": "Our live receptionist screens callers, takes messages and flags robocalls. You can see calls and messages in a dashboard.",
     "facts": [
       "Separately, we run our own AI receptionist on a live phone number. It screens callers and takes messages.",

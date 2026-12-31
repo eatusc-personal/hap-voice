@@ -5,7 +5,7 @@ import { readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
 
 /** Picking and checking are easy enough for a cheap, quick model, whichever one writes the other replies. */
-export const PICK_MODEL = "openai/gpt-4.1-mini"
+export const PICK_MODEL = "anthropic/claude-haiku-5.5"
 
 export interface Answer { when: string; say: string; facts: string[] }
 type Turn = { role: string; content: string }
