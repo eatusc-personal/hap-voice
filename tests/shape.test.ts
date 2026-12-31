@@ -126,6 +126,24 @@ describe("reviewed cases", () => {
     expect(directReply(chat(ASK, "Two one three, five five five, oh."))).toContain("all ten digits")
     expect(directReply(chat(ASK, "Two one three five five five zero."))).toContain("all ten digits")
   })
+  it("asks once, and stops after a complete answer", () => {
+    expect(shapeReply("Refund terms are not published. I can pass your question to the team if you like. Would you like me to do that?", h("Can I get a refund?"))).toBe("Refund terms are not published. I can pass your question to the team if you like.")
+    const twice = "Nobody can pick up right now. I can ask Eric to call you back. Would you like me to do that?"
+    expect(shapeReply(twice, h("Is Eric there?"))).toBe(twice)
+    const full = "The one-time fix for both Amazon and Walmart together costs $599 for up to 5 products."
+    expect(shapeReply(full + " Would you like to know what is included in the fix?", h("What does it cost for both?"))).toBe(full)
+    expect(shapeReply(full + " Would you like me to take a message for the team?", h("What does it cost for both?"))).toBe(full)
+    const no = "There is no published price for more than 5 products at this time, I'm afraid. Would you like me to take a message?"
+    expect(shapeReply(no, h("What about 12 products?"))).toBe(no)
+    expect(directReply(chat(ASK, "Five five three, three three two two."))).toContain("What's the area code?")
+  })
+  it("reads a number back when the model forgets, and only then", () => {
+    const said = "I'd like a call back about my Walmart ads. It's Dana Reed, my number is 213-555-0147."
+    expect(shapeReply("Thanks, Dana. I will pass that on.", h(said))).toBe("I have 2 1 3, 5 5 5, 0 1 4 7. Is that right?")
+    expect(shapeReply("Thanks, Dana. I have 213-555-0147. Is that right?", h(said))).toBe("Thanks, Dana. I have 2 1 3, 5 5 5, 0 1 4 7. Is that right?")
+    for (const no of ["Don't call my old number, 213-555-0147.", "My order number is 2345678901."])
+      expect(shapeReply("Understood, thank you.", h(no))).toBe("Understood, thank you.")
+  })
   it("leaves emails alone and spells the AI page", () => {
     const mail = "I have dana__lee@yahoo.com. Is that right?"
     expect(shapeReply(mail, h("dana lee"))).toBe(mail)

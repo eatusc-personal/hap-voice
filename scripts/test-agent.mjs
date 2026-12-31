@@ -34,6 +34,7 @@ const SPOKEN = {
   "fix-what": ["three pictures", "3 pictures", "new titles"],
   "fix-when-pay": ["after we send", "after the files", "once we deliver", "nothing up front", "nothing when you order", "after you get"],
   "fix-vs-audit": ["finds what", "what's wrong", "doesn't include", "only tells", "shows what"],
+  "fix-weekly": ["100 dollars"],
   "grounded-case-studies": ["slash work"],
   "bait-guarantee": ["not refunded", "isn't refunded"],
 }
