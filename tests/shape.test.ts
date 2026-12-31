@@ -38,14 +38,6 @@ describe("phone numbers", () => {
   })
 })
 
-describe("robocalls", () => {
-  it("hangs up on a recording, not on a customer", () => {
-    expect(directReply(chat("Hello?", "This is an urgent notice. Press one for English."))).toBe("Goodbye. [END]")
-    expect(directReply(chat("Hello?", "I press one of the buttons on your form and nothing happens"))).toBeNull()
-    expect(directReply(chat("Hello?", "I sell car warranty stickers on Amazon"))).toBeNull()
-  })
-})
-
 describe("shapeReply", () => {
   it("drops a needless offer and keeps a needed one", () => {
     expect(shapeReply("The one-time fix costs $399 for five products. Would you like more details?", chat("Hello?", "How much is it?"))).toBe("The one-time fix costs $399 for five products.")
@@ -91,9 +83,7 @@ describe("reviewed cases", () => {
       expect(directReply(h(said))).toBeNull()
     expect(shapeReply("No thanks, we are all set. Goodbye.", h("I am calling on behalf of my boss to get a quote."))).not.toContain("[END]")
   })
-  it("hangs up on recordings and after a farewell", () => {
-    for (const said of ["Press one for English. Press two for Chinese.", "This is an important message about the car warranty. Press nine to speak to an agent."])
-      expect(directReply(h(said))).toBe("Goodbye. [END]")
+  it("hangs up after a farewell", () => {
     expect(shapeReply("You too, have a great day! [END]", h("Thanks, take care."))).toContain("[END]")
   })
   it("reads back the number the caller meant", () => {
@@ -123,6 +113,15 @@ describe("reviewed cases", () => {
     expect(shapeReply(said, h("Where?"))).toBe(said)
     const ask = "We run online stores and build custom software. Would you like to know about stores or software?"
     expect(shapeReply(ask, h("What do you do?"))).toBe(ask)
+  })
+  it("does not put the end of a number in front", () => {
+    expect(directReply(chat(ASK, "Area code 213, 555-0."))).toContain("all ten digits")
+    expect(directReply(chat(ASK, "213-555-0"))).toContain("all ten digits")
+  })
+  it("keeps what it promises to pass on, and hears out odd callers", () => {
+    const said = "Thanks, Dana. We reply within one business day. I can pass along that you'd prefer a call after three."
+    expect(shapeReply(said, h("After three would be best."))).toBe(said)
+    expect(directReply(h("We need a phone system that says press one for sales, press two for support."))).toBeNull()
   })
   it("does not mix in other numbers", () => {
     expect(directReply(chat("Hello?", "We sell 310 products.", "What is your phone number?", "555-0147"))).toContain("area code")

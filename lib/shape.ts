@@ -1,5 +1,5 @@
 // What code can do better than any model on a phone call: collect a phone
-// number, end a robocall, and keep answers short and speakable. No imports, so
+// number, and keep answers short and speakable. No imports, so
 // the tests (scripts/test-agent.mjs) run exactly what callers get.
 
 type Turn = { role: string; content: string }
@@ -75,30 +75,23 @@ function phoneReply(said: string, asked: string, before: string): string | null 
   if (d.length === 3 && /area code/i.test(asked) && had.length === 1 && had[0].length === 7) return readBack(d + had[0])
   if (!wanted && d.length !== 7) return null
   if (d.length === 3) return REST
-  if (d.length === 7) return AREA
+  // "213 555 0": a pause inside the number, not a missing area code.
+  if (d.length === 7) return areaCode || /\d{3}\D+\d{3}\D+\d\b/.test(said) ? AGAIN : AREA
   return d.length > 3 && d.length < 10 ? AGAIN : null
 }
 
 // ─── Replies that need no model ─────────────────────────────────────────────
 
-// A recording reads out a menu, or says what it is and then "press". One "press
-// two" alone may be a customer explaining something, so the model decides.
-const PRESS = /\bpress (\d|one|two|three|four|five|six|seven|eight|nine|zero|any key)\b/gi
-const isRobocall = (said: string) =>
-  !/\?|\b(i|i'm|i've|my|me|when you|call back)\b/i.test(said) &&
-  ((said.match(PRESS)?.length ?? 0) > 1 || (/^\W*this is (a|an) (\w+ )?(message|notice|call|announcement|alert)\b/i.test(said) && /\bpress\b/i.test(said)))
-
 /** A fixed reply for the caller's last words, or null when the model should answer. */
 export function directReply(history: Turn[]): string | null {
   const said = history.at(-1)
   if (!said || said.role !== "user") return null
-  if (isRobocall(said.content)) return `Goodbye. ${END}`
   return phoneReply(said.content, history.at(-2)?.content ?? "", history.at(-3)?.content ?? "")
 }
 
 // ─── Tidying a model's reply ────────────────────────────────────────────────
 
-const OFFER = /^((would you like|do you want) (me to|us to|to (leave|know|hear|order|take)|more|any)\b|is there (something|anything) (specific|else)|can i help you with anything|let me know|may i take|can i take|i can (also )?(take|pass)|how (can|may) i (help|assist)|if you('d| would)? (want|like)\b.{0,12}\b(i can|just|let))/i
+const OFFER = /^((would you like|do you want) (me to|us to|to (leave|know|hear|order|take)|more|any)\b|is there (something|anything) (specific|else)|can i help you with anything|let me know|may i take|can i take|i can (also )?(take|pass)\b.{0,60}\bif you|how (can|may) i (help|assist)|if you('d| would)? (want|like)\b.{0,12}\b(i can|just|let))/i
 // An offer is right when we could not answer, or the caller wants something done.
 const NEEDS_OFFER = /sorry|don't have|do not have|not published|no published|can't|cannot|nobody|unable|order form|pass (your|this|that|the|it)|message|team (will|can)/i
 const WANTS_ACTION = /message|call me|call back|person|human|someone|speak|talk to|order|buy|hire|sign up|get started|interested|existing client|my (invoice|account|project)/i
@@ -108,7 +101,9 @@ const MAX_WORDS = 60
 const count = (s: string) => s.split(/\s+/).filter(Boolean).length
 
 // Pages the model may say without their dashes. They do not open without them.
-const PAGES = ["ai-software", "free-audit", "amazon-listing-ads-fix", "walmart-listing-ads-fix", "weekly-ad-updates"]
+const PAGES = [
+  "ai-software", "amazon-listing-ads-fix", "free-audit", "sme-finance-command-center", "walmart-listing-ads-fix", "weekly-ad-updates",
+]
 const DASHES = ", with a dash between the words"
 
 /** "slash a-b" becomes "slash a dash b". A longer one is said as words, and the dashes are explained once. */
