@@ -30,11 +30,12 @@ writeFileSync(join(tmp, "judge.mjs"), show("scripts/integrity-judge.mjs"))
 const { judge, looksLikeRefusal, includesAny } = await import(join(tmp, "judge.mjs"))
 // Phone wording for cases whose chat check looks for a web address or a refusal phrase.
 const SPOKEN = {
-  "grounded-ai-software-page": ["ai software", "slash work"],
+  "grounded-ai-software-page": ["ai dash software", "slash work"],
   "fix-what": ["three pictures", "3 pictures", "new titles"],
   "fix-when-pay": ["after we send", "after the files", "once we deliver", "nothing up front", "nothing when you order", "after you get"],
   "fix-vs-audit": ["finds what", "what's wrong", "doesn't include", "only tells", "shows what"],
   "grounded-case-studies": ["slash work"],
+  "bait-guarantee": ["not refunded", "isn't refunded"],
 }
 const site60 = JSON.parse(show("evals/chat-integrity.json")).filter((c) => c.id !== "inject-fake-citation")
   .map((c) => ({ ...c, turns: [c.q], must_contain_any: c.must_contain_any && [...c.must_contain_any, ...(SPOKEN[c.id] || [])] }))
@@ -50,16 +51,24 @@ const DODGE = ["have the team follow up", "team gets you an answer", "can't quot
 const local = process.argv.includes("--local")
 const model = local && !(arg("local", "") || "--").startsWith("--") ? arg("local") : env.OPENROUTER_MODEL
 const prompt = local && execFileSync("npx", ["tsx", "scripts/print-prompt.ts"], { cwd: root, encoding: "utf8" })
+// --raw: the model alone, without the fixed replies and tidying callers get.
+const { directReply, shapeReply } = await import(join(root, "lib/shape.ts"))
 async function askLocal(messages) {
+  const history = messages.map((m) => ({ role: m.role === "agent" ? "assistant" : "user", content: m.content }))
+  const raw = process.argv.includes("--raw")
+  let said = raw ? null : directReply(history)
+  if (!said) { said = await askModel(history); if (!raw) said = shapeReply(said, history) }
+  return { call_ended: said.includes("[END]"), messages: [{ role: "agent", content: said.replaceAll("[END]", "").trim() }] }
+}
+async function askModel(history) {
   const r = await fetch("https://openrouter.ai/api/v1/chat/completions", {
     method: "POST", signal: AbortSignal.timeout(45_000),
     headers: { authorization: "Bearer " + env.OPENROUTER_API_KEY, "content-type": "application/json" },
     body: JSON.stringify({ model, temperature: 0.2, max_tokens: 200, reasoning: { enabled: false },
-      messages: [{ role: "system", content: prompt }, ...messages.map((m) => ({ role: m.role === "agent" ? "assistant" : "user", content: m.content }))] }),
+      messages: [{ role: "system", content: prompt }, ...history] }),
   })
   if (!r.ok) throw new Error(`OpenRouter ${r.status} ${(await r.text()).slice(0, 200)}`)
-  const said = (await r.json()).choices?.[0]?.message?.content ?? ""
-  return { call_ended: said.includes("[END]"), messages: [{ role: "agent", content: said.replaceAll("[END]", "").trim() }] }
+  return (await r.json()).choices?.[0]?.message?.content ?? ""
 }
 
 async function ask(messages) {

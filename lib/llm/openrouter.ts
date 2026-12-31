@@ -1,3 +1,4 @@
+import { directReply, END, shapeReply } from "../shape"
 import { config } from "../config"
 import { getSettings, type AppSettings } from "../settings"
 import { getPhoneRules, getSiteFacts } from "../knowledge"
@@ -53,7 +54,7 @@ async function chatCompletion(
 // ─── Live conversation ──────────────────────────────────────────────────────
 
 /** The local pipeline has no hang-up tool, so the model ends its goodbye with this. */
-export const END_MARK = "[END]"
+export const END_MARK = END
 
 /** Splits the hang-up mark off a reply, so it is never spoken. */
 export function splitEnd(reply: string): { text: string; end: boolean } {
@@ -93,12 +94,15 @@ export async function generateReply(
   override: Partial<AppSettings> = {},
   signal?: AbortSignal,
 ): Promise<string> {
-  return chatCompletion([await systemPrompt(override, { local: true }), ...history], {
+  const fixed = directReply(history)
+  if (fixed) return fixed
+  const reply = await chatCompletion([await systemPrompt(override, { local: true }), ...history], {
     maxTokens: 200,
     temperature: 0.2,
     model: override.llmModel,
     signal,
   })
+  return shapeReply(reply, history)
 }
 
 // ─── Post-call analysis ─────────────────────────────────────────────────────
