@@ -107,7 +107,7 @@ const DASHES = ", with a dash between the words"
 
 /** "slash a-b" becomes "slash a dash b". A longer one is said as words, and the dashes are explained once. */
 function sayPages(text: string): string {
-  let t = text
+  let t = text.replace(/\bslash a\.? i\.? software\b/gi, "slash ai-software")
   for (const page of PAGES) t = t.replace(new RegExp(`\\bslash ${page.replaceAll("-", "(?: dash |-| )")}\\b`, "gi"), `slash ${page}`)
   t = t.replace(/\bslash ([a-z0-9]+(?: dash [a-z0-9]+)+)/gi, (_, slug: string) => "slash " + slug.replaceAll(/ dash /gi, "-"))
   const long = [...t.matchAll(/\bslash ([a-z0-9]+(?:-[a-z0-9]+){2,})/gi)].at(-1)
@@ -125,7 +125,7 @@ export function shapeReply(reply: string, history: Turn[]): string {
   const text = sayPages(reply
     .replaceAll(END, "")
     .replace(/\[kb:[^\]]*\]/g, "")
-    .replace(/\*\*|__|`|^#+ /gm, "")
+    .replace(/\*\*|`|^#+ /gm, "")
     .replace(/^\s*[-*•] /gm, "")
     .replace(/https?:\/\/(www\.)?/g, "")
     .replace(/helpaproduct\.com((?:\/[a-z0-9-]+)+)/gi, (_, path: string) => "helpaproduct.com" + path.replaceAll("/", " slash "))
@@ -134,7 +134,6 @@ export function shapeReply(reply: string, history: Turn[]): string {
     .trim())
   let parts = text.match(/[^.!?]+(?:[.!?](?!\s|$)[^.!?]*)*[.!?]*\s*/g)?.map((s) => s.trim()).filter(Boolean) ?? []
 
-  if (parts.length > 2 && /^would you like me to do that\?$/i.test(parts.at(-1)!)) parts = parts.slice(0, -1)
   if (parts.length > 1 && FILLER_LINE.test(parts.at(-1)!)) {
     const rest = parts.slice(0, -1).join(" ")
     if (count(rest) >= 8 && !TOOK_MESSAGE.test(rest)) parts = parts.slice(0, -1)

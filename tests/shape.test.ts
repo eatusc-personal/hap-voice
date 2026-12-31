@@ -49,10 +49,6 @@ describe("shapeReply", () => {
     expect(shapeReply(sorry, chat("Hello?", "Nobody answered my email!"))).toBe(sorry)
     expect(shapeReply("Yes, I can hear you. How can I help you?", chat("Hello?", "Can you hear me?"))).toContain("How can I help")
   })
-  it("makes one offer, not two", () => {
-    expect(shapeReply("I don't have that information. I can pass your question to the team if you'd like. Would you like me to do that?", chat("Hello?", "Are you going public?")))
-      .toBe("I don't have that information. I can pass your question to the team if you'd like.")
-  })
   it("makes web addresses, numbers and lists speakable", () => {
     const h = chat("Hello?", "Where?")
     expect(shapeReply("Go to https://www.helpaproduct.com/amazon-listing-ads-fix.", h)).toBe("Go to helpaproduct.com slash amazon listing ads fix, with a dash between the words.")
@@ -129,6 +125,11 @@ describe("reviewed cases", () => {
     for (const [said, reply] of keep) expect(shapeReply(reply, h(said))).toBe(reply)
     expect(directReply(chat(ASK, "Two one three, five five five, oh."))).toContain("all ten digits")
     expect(directReply(chat(ASK, "Two one three five five five zero."))).toContain("all ten digits")
+  })
+  it("leaves emails alone and spells the AI page", () => {
+    const mail = "I have dana__lee@yahoo.com. Is that right?"
+    expect(shapeReply(mail, h("dana lee"))).toBe(mail)
+    expect(shapeReply("Go to helpaproduct.com slash A I software.", h("Where?"))).toBe("Go to helpaproduct.com slash ai dash software.")
   })
   it("handles the last reviewed cases", () => {
     const again = directReply(chat(ASK, "213-555-0"))!
