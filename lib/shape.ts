@@ -41,41 +41,40 @@ const sayNumber = (d: string) => [d.slice(0, 3), d.slice(3, 6), d.slice(6)].map(
 const readBack = (d: string) => (/^[2-9]\d{9}$/.test(d) ? `I have ${sayNumber(d)}. Is that right?` : null)
 const tenDigits = (d: string) => (d.length === 11 && d[0] === "1" ? d.slice(1) : d)
 
-const OTHER_NUMBER = /\b(order|invoice|account|case|tracking|ticket|asin|upc|sku|item|serial|ein|tax)\b.{0,14}\b(number|id|is)\b/i
-const PHONE = /\b(phone|cell|mobile|call|reach|text)\b/i
-const FIXING = /\b(sorry|no|wait|actually|i mean|correction|scratch)\b/i
-
-/** "No, the last four are 0 1 4 8": the number with that part replaced. */
-function corrected(said: string, read: string): string | null {
-  const m = /\b(last|first)\s+(two|three|four|seven|[2347])\b(?:\s+(?:digits?|numbers?))?(.*)$/i.exec(said)
-  const area = /\barea code\b(.*)$/i.exec(said)
-  const size = m ? Number(DIGITS[m[2].toLowerCase()] ?? m[2]) : 3
-  const part = m ? spokenDigits(m[3]).digits : area ? spokenDigits(area[1]).digits : ""
-  if (part.length !== size) return null
-  return m && /last/i.test(m[1]) ? read.slice(0, 10 - size) + part : part + read.slice(size)
-}
+// Code answers only when the caller said one clean number. A second number, a
+// "sorry", an extension or an explanation needs understanding: that is the
+// model's job, and null hands it over.
+const UNCLEAR = /\b(not|sorry|wait|actually|mean|instead|or|extension|ext|after|before|except|last|first|middle|then|wrong|also|office|home|other)\b/i
+const OTHER_NUMBER = /\b(order|invoice|account|case|tracking|ticket|asin|upc|sku|item|serial|ein|tax|zip|product|dollar|percent|year|employee|unit)s?\b|[$%#]/i
+const GIVES_PHONE = /\b(phone|cell|mobile|number|call|reach|text)\b/i
 
 function phoneReply(said: string, asked: string, before: string): string | null {
-  if (OTHER_NUMBER.test(said) && !PHONE.test(said)) return null
   const { runs, others } = digitRuns(said)
-  const full = [...new Set(runs.map(tenDigits).filter((d) => d.length === 10))]
-  // Two different numbers and no "sorry": let the model ask which one.
-  if (full.length > 1 && !FIXING.test(said)) return null
-  const wanted = /number|digits|area code|reach you|call you/i.test(asked)
 
-  // After a read-back, only a clear correction is ours. The rest is the model's.
   if (/is that (right|correct)/i.test(asked)) {
+    // Two corrections are clear enough, and only when nothing else is said.
     const read = tenDigits(spokenDigits(asked).digits)
-    if (read.length !== 10 || /\b(yes|yeah|yep|right|correct)\b/i.test(said.replace(/\b(not|isn't) (right|correct)\b/gi, ""))) return null
-    return readBack(full.at(-1) ?? corrected(said, read) ?? "")
+    const fix = /^\W*(?:no|nope|not quite)\b[\s,.]*(?:it's |its )?(?:the )?(last four|area code)(?: digits)?(?: (?:is|are|should be))?[\s,:]+([\w\s,.-]+)$/i.exec(said)
+    if (read.length !== 10 || !fix) return null
+    const part = digitRuns(fix[2])
+    if (part.others || part.runs.length !== 1) return null
+    if (/four/i.test(fix[1])) return part.runs[0].length === 4 ? readBack(read.slice(0, 6) + part.runs[0]) : null
+    return part.runs[0].length === 3 ? readBack(part.runs[0] + read.slice(3)) : null
   }
-  if (full.length) return wanted || PHONE.test(said) || /\bnumber\b/i.test(said) ? readBack(full.at(-1)!) : null
 
-  const d = spokenDigits(said).digits
-  if (d.length === 7 && asked === REST) return readBack(spokenDigits(before).digits + d)
-  if (d.length === 3 && /area code|missing digits/i.test(asked) && spokenDigits(before).digits.length === 7) return readBack(d + spokenDigits(before).digits)
-  // Too short to call back.
-  if (others > 6 || !(wanted || (d.length === 7 && others < 3)) || /product|dollar|percent|year|employee|order|unit|sku|\$|%/i.test(said)) return null
+  if (runs.length !== 1 || UNCLEAR.test(said) || OTHER_NUMBER.test(said)) return null
+  const d = tenDigits(runs[0])
+  const areaCode = /\barea code\b/i.test(said)
+  // "555 0147, area code 310": the pieces are not in order.
+  if (areaCode && !/^\D*\barea code\b/i.test(said.replace(/\b(one|two|three|four|five|six|seven|eight|nine|zero|oh)\b/gi, "0"))) return null
+  const wanted = /number|digits|area code|reach you|call you/i.test(asked)
+  if (d.length === 10) return wanted || GIVES_PHONE.test(said) ? readBack(d) : null
+
+  if (others > (areaCode ? 5 : 3)) return null
+  const had = digitRuns(before).runs
+  if (d.length === 7 && asked === REST && had.length === 1 && had[0].length === 3) return readBack(had[0] + d)
+  if (d.length === 3 && /area code/i.test(asked) && had.length === 1 && had[0].length === 7) return readBack(d + had[0])
+  if (!wanted && d.length !== 7) return null
   if (d.length === 3) return REST
   if (d.length === 7) return AREA
   return d.length > 3 && d.length < 10 ? AGAIN : null
@@ -83,10 +82,11 @@ function phoneReply(said: string, asked: string, before: string): string | null 
 
 // ─── Replies that need no model ─────────────────────────────────────────────
 
-// Only a recording says "press one to..." without "I" or a question. Anything
-// less certain goes to the model: hanging up on a customer is the worse mistake.
-const PRESS = /\bpress (\d|one|two|three|four|five|nine|zero|any key)\b.{0,30}\b(to|for|now|if)\b|\b(to|for|now)\b.{0,60}\bpress (\d|one|two|three|four|five|nine|zero|any key)\b/i
-const isRobocall = (said: string) => PRESS.test(said) && !/\?|\b(i|i'm|i've|my|me|we|do|does|should|can)\b/i.test(said)
+// Only the set phrases of a recording. Anything less certain goes to the model:
+// hanging up on a customer is the worse mistake.
+const N = "(?:\\d|one|two|three|four|five|six|seven|eight|nine|zero|any key)"
+const RECORDING = new RegExp(`^\\W*press ${N}\\b.{0,20}\\b(to|for|now)\\b|^\\W*to (speak|talk|stop|be removed|continue|hear|verify)\\b.{0,60}\\bpress ${N}\\b|^\\W*this is (a|an) (\\w+ )?(message|notice|call|announcement|alert)\\b.*\\bpress ${N}\\b`, "is")
+const isRobocall = (said: string) => RECORDING.test(said) && !/\?|\b(i|i'm|i've|my|me)\b/i.test(said)
 
 /** A fixed reply for the caller's last words, or null when the model should answer. */
 export function directReply(history: Turn[]): string | null {
@@ -103,7 +103,7 @@ const OFFER = /^((would you like|do you want) (me to|us to|to (leave|know|hear|o
 const NEEDS_OFFER = /sorry|don't have|do not have|not published|no published|can't|cannot|nobody|unable|order form|pass (your|this|that|the|it)|message|team (will|can)/i
 const WANTS_ACTION = /message|call me|call back|person|human|someone|speak|talk to|order|buy|hire|sign up|get started|interested|existing client|my (invoice|account|project)/i
 const SELLING = /\b(offer(ing)? you|great deal|your (business|google) listing|pre-?approved|our (seo|services|solutions))\b/i
-const BYE = /\b(bye|goodbye|adi[oó]s|that's (all|it)|have a (good|nice|great)|hang up|no,? thank|nothing else|i'm (good|all set)|take care)\b/i
+const BYE = /\b(bye|goodbye|adi[oó]s|that's (all|it)|have a (good|nice|great)|hang up|no,? thank|nothing else|i'm (good|all set)|take care(?! of))\b/i
 const MAX_WORDS = 60
 const count = (s: string) => s.split(/\s+/).filter(Boolean).length
 
@@ -119,13 +119,12 @@ export function shapeReply(reply: string, history: Turn[]): string {
     .replace(/https?:\/\/(www\.)?/g, "")
     // "helpaproduct.com/a-b" is spoken "helpaproduct.com slash a b".
     .replace(/helpaproduct\.com((?:(?:\/| slash )[a-z0-9-]+)+)/gi, (_, path: string) => "helpaproduct.com" + path.replaceAll("/", " slash ").replaceAll("-", " "))
-    .replace(/ slash [a-z]+(?: dash [a-z]+)+/gi, (slug) => slug.replaceAll(/ dash /gi, " "))
+    .replace(/ slash ([a-z]+(?: dash [a-z]+)+)/gi, (_, slug: string) => " slash " + slug.replaceAll(/ dash /gi, " "))
     .replace(/\bslash ([a-z]+(?:-[a-z]+)+)/gi, (_, slug: string) => "slash " + slug.replaceAll("-", " "))
-    // Without the dash these two addresses do not open.
-    .replace(/slash (ai) (software)\b|slash (free) (audit)\b/gi, (_, a, b, c, d) => `slash ${a ?? c} dash ${b ?? d}`)
     .replace(/\(?\b(\d{3})\)?[-. ](\d{3})[-. ](\d{4})\b/g, (_, a, b, c) => sayNumber(a + b + c))
-    // The page does not open without its dashes, so say so, once.
-    .replace(/slash (amazon|walmart) listing ads fix\b/i, "$&, with a dash between the words")
+    // These pages do not open without their dashes, so say them.
+    .replace(/slash (ai) (software)\b|slash (free) (audit)\b/gi, (_, a, b, c, d) => `slash ${a ?? c} dash ${b ?? d}`)
+    .replace(/slash (?:(?:amazon|walmart) listing ads fix|weekly ad updates)\b/i, "$&, with a dash between the words")
     .replace(/\s+/g, " ")
     .trim()
   let parts = text.match(/[^.!?]+(?:[.!?](?!\s|$)[^.!?]*)*[.!?]*\s*/g)?.map((s) => s.trim()).filter(Boolean) ?? []
@@ -144,7 +143,7 @@ export function shapeReply(reply: string, history: Turn[]): string {
   const out = parts.join(" ")
 
   // Never hang up on someone who did not say goodbye and is not selling.
-  const saysBye = /\b(good)?bye\b|adi[oó]s|take care|have a (good|great|nice)/i.test(out)
+  const saysBye = /(\b(good)?bye|adi[oó]s|take care|have a (good|great|nice|wonderful) \w+)[\s.!]*$/i.test(out)
   if (end && !saysBye && !BYE.test(said)) end = false
   if (!end && saysBye && (BYE.test(said) || SELLING.test(said))) end = true
   return end ? `${out || "Goodbye."} ${END}` : out

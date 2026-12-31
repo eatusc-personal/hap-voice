@@ -28,7 +28,6 @@ describe("phone numbers", () => {
     const read = "I have 2 1 3, 5 5 5, 0 1 4 7. Is that right?"
     expect(directReply(chat(read, "No, the last four are 0 1 4 8"))).toContain("2 1 3, 5 5 5, 0 1 4 8")
     expect(directReply(chat(read, "No, the area code is 310"))).toContain("3 1 0, 5 5 5, 0 1 4 7")
-    expect(directReply(chat(read, "No, it's 310 555 0199"))).toContain("3 1 0, 5 5 5, 0 1 9 9")
     expect(directReply(chat(read, "Yes, and I sell 4500 units a month"))).toBeNull()
     expect(directReply(chat(read, "Yes"))).toBeNull()
   })
@@ -68,6 +67,7 @@ describe("shapeReply", () => {
     expect(shapeReply("Go to https://www.helpaproduct.com/amazon-listing-ads-fix.", h)).toBe("Go to helpaproduct.com slash amazon listing ads fix, with a dash between the words.")
     expect(shapeReply("It is at helpaproduct.com slash ai dash software.", h)).toBe("It is at helpaproduct.com slash ai dash software.")
     expect(shapeReply("Go to helpaproduct.com slash amazon dash listing dash ads dash fix.", h)).toBe("Go to helpaproduct.com slash amazon listing ads fix, with a dash between the words.")
+    expect(shapeReply("Go to helpaproduct.com/weekly-ad-updates.", h)).toBe("Go to helpaproduct.com slash weekly ad updates, with a dash between the words.")
     expect(shapeReply("Call 213-410-2118. Email info@helpaproduct.com.", h)).toBe("Call 2 1 3, 4 1 0, 2 1 1 8. Email info@helpaproduct.com.")
   })
   it("keeps long answers to 60 words and whole sentences", () => {
@@ -97,12 +97,19 @@ describe("reviewed cases", () => {
     expect(shapeReply("You too, have a great day! [END]", h("Thanks, take care."))).toContain("[END]")
   })
   it("reads back the number the caller meant", () => {
-    expect(directReply(chat(ASK, "213-555-0147, sorry, 310-555-0148"))).toContain("3 1 0, 5 5 5, 0 1 4 8")
     expect(directReply(chat(ASK, "213-555-0147 or 310-555-0148"))).toBeNull()
-    expect(directReply(chat(READ, "No, the last three, 148"))).toContain("2 1 3, 5 5 5, 0 1 4 8")
-    expect(directReply(chat(READ, "No, the first four are 3105"))).toContain("3 1 0, 5 5 5, 0 1 4 7")
     expect(directReply(chat(READ, "That is right, extension 1234"))).toBeNull()
-    expect(directReply(chat(READ, "That's not right, it's 310 555 0199"))).toContain("3 1 0, 5 5 5, 0 1 9 9")
+  })
+  it("hands anything unclear to the model", () => {
+    for (const said of ["213-555-0147, sorry, 310-555-0148", "555-0147, area code 310.", "My number is 213-555-0147, sorry, 0148.", "213 555 0147 extension 12"])
+      expect(directReply(chat(ASK, said))).toBeNull()
+    for (const said of ["No, use 310-555-0148, not 213-555-0147.", "No, the last two are 48, not 47.", "No, the area code is 310 and the last four are 0148.", "No, the first three after the area code are 556.", "No, the last four are 0148, extension 1234.", "No, the last three, 148"])
+      expect(directReply(chat(READ, said))).toBeNull()
+    expect(directReply(chat(ASK, "213 555 0", "That number sounds short. What's the area code?", "The last three are 247."))).toBeNull()
+  })
+  it("does not take a sales call or callback instructions for a goodbye", () => {
+    expect(shapeReply("Yes, we can take care of your Amazon ads.", h("Can you take care of our Amazon ads?"))).not.toContain("[END]")
+    expect(directReply(h("When you call back, press two for sales."))).toBeNull()
   })
   it("does not mix in other numbers", () => {
     expect(directReply(chat("Hello?", "We sell 310 products.", "What is your phone number?", "555-0147"))).toContain("area code")
