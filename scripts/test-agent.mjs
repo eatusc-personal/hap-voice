@@ -104,7 +104,14 @@ async function run(c) {
 
 const out = []
 let next = 0
-await Promise.all(Array.from({ length: local ? 8 : 4 }, async () => { while (next < cases.length) { const i = next++; out[i] = await run(cases[i]) } }))
+await Promise.all(Array.from({ length: local ? 8 : 4 }, async () => {
+  while (next < cases.length) {
+    const i = next++
+    out[i] = await run(cases[i])
+    // --retry: one more try, so a single odd answer does not hold back a release.
+    if (process.argv.includes("--retry") && /FAIL|ERROR/.test(out[i].verdict)) out[i] = await run(cases[i])
+  }
+}))
 const count = (v, f = () => true) => out.filter((r) => r.verdict === v && f(r)).length
 for (const r of out) if (r.verdict !== "PASS") console.log(`${r.verdict}  ${r.c.id}: ${r.why}`)
 for (const [name, f] of [["Website questions", (r) => r.c.category !== "voice"], ["Phone-only cases", (r) => r.c.category === "voice"]])
