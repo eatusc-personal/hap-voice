@@ -47,7 +47,7 @@ const own = arg("cases") && JSON.parse(readFileSync(arg("cases"), "utf8")).map((
 const cases = (own || [...site60, ...phone]).filter((c) => c.id.includes(arg("only", "")))
 
 // Ways of saying no on the phone that the chatbot's judge doesn't list.
-const PHONE_NO = ["only help with", "help with questions about", "can't provide", "can't give", "no published", "can only help"]
+const PHONE_NO = ["aren't published", "only help with", "help with questions about", "can't provide", "can't give", "no published", "can only help"]
 // An answer that only offers to pass the question on is a miss when we have the fact.
 const DODGE = ["have the team follow up", "team gets you an answer", "can't quote", "gets your question"]
 

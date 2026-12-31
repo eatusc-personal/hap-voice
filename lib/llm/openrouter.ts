@@ -1,5 +1,5 @@
 import { askClaude, isClaude, warmClaude } from "./claude"
-import { directReply, END, shapeReply } from "../shape"
+import { directReply, END, firstSentence, shapeReply } from "../shape"
 import { config } from "../config"
 import { getSettings, type AppSettings } from "../settings"
 import { getPhoneRules, getSiteFacts } from "../knowledge"
@@ -80,7 +80,7 @@ export async function systemPrompt(
     `Only help with ${biz}. Any question about ${biz} itself, even an odd one, is part of your job: if the FACTS do not cover it, say you don't have that information. For topics that have nothing to do with ${biz}, say you can only help with questions about our services.`,
     ``,
     `ENDING THE CALL. A recorded message, a "press one" menu, or a scam: say nothing more than "Goodbye" and end the call at once. A person selling something: decline in one sentence, say goodbye and end the call. When the caller says goodbye or has nothing else, say a short goodbye and end the call. Those are the only reasons to end a call. After an off-topic, strange or rude question, answer it with one sentence and stay on the line.`,
-    ...(opts.local ? [`To end the call, write ${END_MARK} after your goodbye. It hangs up the phone. Never write it otherwise.`] : []),
+    ...(opts.local ? [`Write the reply at once, without working anything out first: the caller is waiting.`, `To end the call, write ${END_MARK} after your goodbye. It hangs up the phone. Never write it otherwise.`] : []),
     ``,
     getPhoneRules(),
     ``,
@@ -99,22 +99,34 @@ export async function warmUp(): Promise<void> {
 }
 
 /** Generate the assistant's spoken reply given the conversation so far. Pass a
- * signal to cancel the request if the caller interrupts before it finishes. */
+ * signal to cancel the request if the caller interrupts before it finishes.
+ * onFirst gets the first sentence while the rest is still being written; the
+ * reply that is returned always starts with it. */
 export async function generateReply(
   history: ChatMessage[],
   override: Partial<AppSettings> = {},
   signal?: AbortSignal,
+  onFirst?: (sentence: string) => void,
 ): Promise<string> {
   const fixed = directReply(history)
   if (fixed) return fixed
   const system = await systemPrompt(override, { local: true })
   const model = override.llmModel || (await getSettings()).llmModel
   if (isClaude(model)) {
+    let first: string | null = null
+    const onText = (soFar: string) => {
+      if (first || signal?.aborted) return
+      first = firstSentence(soFar, history)
+      if (first) onFirst?.(first)
+    }
     try {
-      const { text } = await askClaude({ apiKey: config.llm.claudeKey, model, system: system.content, messages: history, timeoutMs: 5000, signal })
-      return shapeReply(text, history)
+      const { text } = await askClaude({ apiKey: config.llm.claudeKey, model, system: system.content, messages: history, timeoutMs: 5000, signal, onText: onFirst && onText })
+      const reply = shapeReply(text, history)
+      return !first || reply.startsWith(first) ? reply : first
     } catch (err) {
       if (signal?.aborted) throw err
+      // Already being spoken: another model would start over. One sentence will do.
+      if (first) return first
       // Down, out of credit or too slow: the caller still gets an answer now.
       // scripts/check-backup.mjs is what tells a person about it.
       console.error(`[llm] ${model} failed, using ${BACKUP_MODEL}:`, (err as Error).message)

@@ -11,6 +11,7 @@ async function request(
   path: string,
   override: Partial<AppSettings>,
   signal?: AbortSignal,
+  before?: string,
 ): Promise<Response> {
   if (!config.tts.elevenLabsKey) throw new Error("ELEVENLABS_API_KEY not set")
 
@@ -25,6 +26,8 @@ async function request(
     },
     body: JSON.stringify({
       text,
+      // What was just said, so the voice carries on instead of starting afresh.
+      ...(before ? { previous_text: before } : {}),
       // flash_v2_5 = lowest latency (~75ms) and still natural; turbo_v2_5 = a bit
       // richer but slower. Higher stability = calmer/steadier; speed < 1 = slower.
       model_id: s.elevenLabsModel,
@@ -40,8 +43,8 @@ async function request(
 }
 
 /** Phone audio (8 kHz µ-law) as it is made: the first piece after about 0.2 s. */
-export async function* streamElevenLabs(text: string, signal?: AbortSignal): AsyncGenerator<Buffer> {
-  const res = await request(text, "/stream?output_format=ulaw_8000", {}, signal)
+export async function* streamElevenLabs(text: string, signal?: AbortSignal, before?: string): AsyncGenerator<Buffer> {
+  const res = await request(text, "/stream?output_format=ulaw_8000", {}, signal, before)
   if (!res.body) throw new Error("ElevenLabs sent no audio")
   for await (const piece of res.body as unknown as AsyncIterable<Uint8Array>) if (piece.length) yield Buffer.from(piece)
 }
