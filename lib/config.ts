@@ -52,6 +52,11 @@ export const config = {
 
   stt: {
     provider: env("STT_PROVIDER", "whisper"),
+    /** Keeps the model loaded, on this local port. Empty: whisper-cli for every utterance. */
+    whisperServer: env("WHISPER_SERVER", "/opt/homebrew/bin/whisper-server"),
+    whisperPort: env("WHISPER_PORT"),
+    /** Optional command that is given the port and refuses it with a non-zero exit. */
+    whisperPortGuard: env("WHISPER_PORT_GUARD"),
     whisperCli: env("WHISPER_CLI", "/opt/homebrew/bin/whisper-cli"),
     whisperModel: env("WHISPER_MODEL", "./models/ggml-base.en.bin"),
   },

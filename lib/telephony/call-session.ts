@@ -6,6 +6,7 @@ import {
   type ChatMessage,
   generateReply,
   splitEnd,
+  warmUp,
   extractCallDetails,
   scoreSpam,
 } from "../llm/openrouter"
@@ -33,8 +34,20 @@ export interface Transport {
 
 const MULAW_CHUNK = 3200 // ~400ms of 8kHz µ-law per media message
 
+const END_SILENCE_MS = 800
+
+/** A turn's thinking: what the caller said, and the answer to it. */
+interface Work {
+  abort: AbortController
+  heard: Promise<{ text: string; ms: number }>
+  reply: Promise<{ text: string; ms: number }>
+}
+
 export class CallSession {
-  private vad = new Vad({ sampleRate: 8000, endSilenceMs: 800 })
+  // Speaking starts after 0.8 s of quiet, but thinking starts at a 0.24 s pause.
+  // If the caller goes on, that work is thrown away and nobody noticed.
+  private vad = new Vad({ sampleRate: 8000, endSilenceMs: END_SILENCE_MS, pauseMs: 240 })
+  private ahead: Work | null = null
   private stt = getStt()
   private tts = getTts()
 
@@ -59,6 +72,10 @@ export class CallSession {
   constructor(private transport: Transport) {
     this.vad.onSpeechStart = () => this.onCallerSpeechStart()
     this.vad.onUtterance = (pcm) => this.onUtterance(pcm)
+    this.vad.onPause = (pcm) => {
+      if (!this.turnBusy && this.callId != null && !this.finalized) this.ahead = this.think(pcm)
+    }
+    this.vad.onResume = () => this.dropAhead()
   }
 
   private log(...args: any[]) {
@@ -129,6 +146,7 @@ export class CallSession {
 
     this.startedAtMs = Date.now()
     this.log("started, from", this.fromNumber)
+    void warmUp().catch((err) => this.log("model warm-up error:", (err as Error).message))
     await this.speak((await getSettings()).greeting, /* record */ true)
     if (sttReady) {
       await sttReady
@@ -161,14 +179,37 @@ export class CallSession {
 
   // ─── Turn handling ────────────────────────────────────────────────────────
 
+  private dropAhead() {
+    this.ahead?.abort.abort()
+    this.ahead = null
+  }
+
+  /** Transcribe and answer, without recording or saying anything yet. */
+  private think(pcm: Int16Array): Work {
+    const abort = new AbortController()
+    const started = Date.now()
+    const heard = this.stt.transcribe(pcm, 8000, abort.signal).then((t) => ({ text: t.trim(), ms: Date.now() - started }))
+    const reply = heard.then(async ({ text }) => {
+      if (!text || abort.signal.aborted) return { text: "", ms: 0 }
+      const asked = Date.now()
+      return { text: await generateReply([...this.history, { role: "user", content: text }], {}, abort.signal), ms: Date.now() - asked }
+    })
+    // Whoever uses the work sees the error; work that is dropped has nobody.
+    heard.catch(() => {})
+    reply.catch(() => {})
+    return { abort, heard, reply }
+  }
+
   private onUtterance(pcm: Int16Array) {
+    const ahead = this.ahead
+    this.ahead = null
     // Serialize turns: if we're mid-turn, buffer everything the caller says so the
     // next turn transcribes all of it — never drop what they told us.
     if (this.turnBusy) {
       this.pendingUtterances.push(pcm)
       return
     }
-    void this.processTurn(pcm)
+    void this.processTurn(ahead ?? this.think(pcm), Date.now() - END_SILENCE_MS)
   }
 
   private drainPending(): Int16Array | null {
@@ -184,15 +225,12 @@ export class CallSession {
     return merged
   }
 
-  private async processTurn(pcm: Int16Array) {
+  private async processTurn(work: Work, quietSince: number) {
     this.turnBusy = true
-    const abort = new AbortController()
+    const { abort } = work
     this.currentTurnAbort = abort
-    const turnStarted = Date.now()
     try {
-      const sttStarted = Date.now()
-      const text = (await this.stt.transcribe(pcm, 8000)).trim()
-      const sttMs = Date.now() - sttStarted
+      const { text, ms: sttMs } = await work.heard
       if (!text) {
         this.log(`empty transcription, ignoring (STT ${sttMs}ms)`)
         return
@@ -202,9 +240,9 @@ export class CallSession {
       this.history.push({ role: "user", content: text })
 
       let reply: string
-      const llmStarted = Date.now()
+      let llmMs = 0
       try {
-        reply = await generateReply(this.history, {}, abort.signal)
+        ;({ text: reply, ms: llmMs } = await work.reply)
         this.llmFailures = 0
       } catch (err) {
         // A barge-in aborts the request — that's expected, not an error, and the
@@ -219,7 +257,6 @@ export class CallSession {
       // Caller interrupted while we were generating — abandon this reply so it
       // never lands on top of the new turn.
       if (abort.signal.aborted) return
-      const llmMs = Date.now() - llmStarted
       const { text: spoken, end } = splitEnd(reply)
       reply = spoken || (end ? "Goodbye." : "Could you repeat that?")
 
@@ -227,10 +264,8 @@ export class CallSession {
       // Commit the reply to history only if it was actually spoken — a barge-in
       // mid-synthesis drops it, so the transcript can't show a reply the caller
       // never heard (which would also mislead the next turn's context).
-      const spoke = await this.speak(reply, true, abort.signal)
+      const spoke = await this.speak(reply, true, abort.signal, quietSince, end)
       if (spoke) this.history.push({ role: "assistant", content: reply })
-      if (spoke && end) this.hangUpAfter = this.currentMark
-      this.log(`turn ready in ${Date.now() - turnStarted}ms`)
     } catch (err) {
       this.log("turn error:", (err as Error).message)
     } finally {
@@ -238,32 +273,44 @@ export class CallSession {
       if (this.currentTurnAbort === abort) this.currentTurnAbort = null
       // Drain anything the caller said while we worked, as one combined turn.
       const next = this.drainPending()
-      if (next) void this.processTurn(next)
+      if (next) void this.processTurn(this.think(next), Date.now() - END_SILENCE_MS)
     }
   }
 
   // ─── Speaking ─────────────────────────────────────────────────────────────
 
-  // Returns true if the audio was actually sent, false if it was dropped
-  // (aborted by a barge-in, or TTS failed). Records the turn only when spoken.
-  private async speak(text: string, record: boolean, signal?: AbortSignal): Promise<boolean> {
+  // Plays the voice as it is made. Returns true if the caller heard any of it,
+  // false if it was dropped (aborted by a barge-in, or TTS failed). Records the
+  // turn only when spoken.
+  private async speak(text: string, record: boolean, signal?: AbortSignal, quietSince?: number, hangUp = false): Promise<boolean> {
     if (signal?.aborted) return false
-    let pcm: Int16Array
-    const ttsStarted = Date.now()
+    const started = Date.now()
+    let heard = false
     try {
-      pcm = await this.tts.synthesize(text, signal)
+      for await (const piece of this.tts.stream(text, signal)) {
+        // Caller barged in: what they heard so far stays in the record.
+        if (signal?.aborted) break
+        if (!heard) {
+          heard = true
+          this.startAudio()
+          this.log(`voice started in ${Date.now() - started}ms` + (quietSince ? `, caller waited ${Date.now() - quietSince}ms` : ""))
+        }
+        this.sendMulaw(piece)
+      }
+      if (heard && !signal?.aborted) {
+        if (hangUp) this.hangUpAfter = this.currentMark
+        this.endAudio()
+      }
     } catch (err) {
-      if (signal?.aborted) return false
-      this.log("TTS error, playing the recorded apology:", (err as Error).message)
-      await this.playApology()
-      return false
+      if (!signal?.aborted) {
+        this.log("TTS error, playing the recorded apology:", (err as Error).message)
+        if (heard && record) await this.recordTurn("assistant", text)
+        await this.playApology()
+        return false
+      }
     }
-    // Caller barged in while we were synthesizing — don't send stale audio.
-    if (signal?.aborted) return false
-    this.log(`TTS synthesized in ${Date.now() - ttsStarted}ms`)
-    if (record) await this.recordTurn("assistant", text)
-    this.sendAudio(pcm)
-    return true
+    if (heard && record) await this.recordTurn("assistant", text)
+    return heard
   }
 
   /** The recording for an outage, then hang up. */
@@ -274,13 +321,24 @@ export class CallSession {
   }
 
   private sendAudio(pcm8k: Int16Array) {
-    const mulaw = pcm16ToMulaw(pcm8k)
-    for (let off = 0; off < mulaw.length; off += MULAW_CHUNK) {
-      const chunk = mulaw.subarray(off, off + MULAW_CHUNK)
-      this.transport.send(mediaMessage(this.streamSid, chunk.toString("base64")))
-    }
+    this.startAudio()
+    this.sendMulaw(pcm16ToMulaw(pcm8k))
+    this.endAudio()
+  }
+
+  private startAudio() {
     this.currentMark = `resp-${++this.responseSeq}`
     this.assistantSpeaking = true
+  }
+
+  private sendMulaw(mulaw: Buffer) {
+    for (let off = 0; off < mulaw.length; off += MULAW_CHUNK) {
+      this.transport.send(mediaMessage(this.streamSid, mulaw.subarray(off, off + MULAW_CHUNK).toString("base64")))
+    }
+  }
+
+  /** Twilio sends the mark back when everything before it has played. */
+  private endAudio() {
     this.transport.send(markMessage(this.streamSid, this.currentMark))
   }
 

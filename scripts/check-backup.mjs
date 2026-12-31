@@ -21,7 +21,14 @@ const askClaude = async () => {
   })
   if (!r.ok) throw new Error(`Claude answered HTTP ${r.status}, so gpt-4.1-mini is answering callers: ${(await r.text()).slice(0, 160)}`)
 }
+// Without it calls work, but every answer comes later.
+const askWhisper = async () => {
+  if (!env.WHISPER_PORT) return
+  const ok = await fetch(`http://127.0.0.1:${env.WHISPER_PORT}/`, { signal: AbortSignal.timeout(5000) }).then((r) => r.ok, () => false)
+  if (!ok) throw new Error("the fast speech recognition is down, so answers come about half a second later")
+}
 await Promise.all([
+  askWhisper().catch((e) => bad.push(e.message)),
   askClaude().catch((e) => bad.push(e.message)),
   get("OpenRouter", "https://openrouter.ai/api/v1/key", { authorization: "Bearer " + env.OPENROUTER_API_KEY }).then(({ data: d }) => {
     if (d.limit_remaining != null && d.limit_remaining < 0.5) bad.push(`the OpenRouter key has $${Math.max(0, d.limit_remaining).toFixed(2)} left of its $${d.limit} ${d.limit_reset || ""} limit`)

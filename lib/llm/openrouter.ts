@@ -1,4 +1,4 @@
-import { askClaude, isClaude } from "./claude"
+import { askClaude, isClaude, warmClaude } from "./claude"
 import { directReply, END, shapeReply } from "../shape"
 import { config } from "../config"
 import { getSettings, type AppSettings } from "../settings"
@@ -90,6 +90,12 @@ export async function systemPrompt(
   ]
 
   return { role: "system", content: lines.join("\n") }
+}
+
+/** Called as a call starts, so the first answer is not the slow one. */
+export async function warmUp(): Promise<void> {
+  const model = (await getSettings()).llmModel
+  if (isClaude(model)) await warmClaude({ apiKey: config.llm.claudeKey, model, system: (await systemPrompt({}, { local: true })).content })
 }
 
 /** Generate the assistant's spoken reply given the conversation so far. Pass a

@@ -14,6 +14,8 @@ export interface VadOptions {
   startFrames?: number
   /** Trailing silence (ms) that ends an utterance. */
   endSilenceMs?: number
+  /** Shorter silence (ms) after which the caller has probably finished. */
+  pauseMs?: number
   /** Hard cap on a single utterance (ms). */
   maxUtteranceMs?: number
   /** Audio kept before speech onset so we don't clip the first syllable (ms). */
@@ -26,6 +28,7 @@ export class Vad {
   private energyThreshold: number
   private startFrames: number
   private endSilenceFrames: number
+  private pauseFrames: number
   private maxUtteranceFrames: number
   private preRollFrames: number
 
@@ -35,10 +38,15 @@ export class Vad {
   private utterance: Int16Array[] = []
   private preRoll: Int16Array[] = []
   private frameCount = 0
+  private paused = false
 
   onSpeechStart?: () => void
   /** Fires with the utterance PCM16 (8 kHz) when the caller finishes speaking. */
   onUtterance?: (pcm: Int16Array) => void
+  /** Fires at a short pause with the speech so far. onResume or onUtterance follows. */
+  onPause?: (pcm: Int16Array) => void
+  /** The caller was not finished: what was started at onPause is worthless. */
+  onResume?: () => void
 
   constructor(opts: VadOptions = {}) {
     this.sampleRate = opts.sampleRate ?? 8000
@@ -47,6 +55,7 @@ export class Vad {
     this.energyThreshold = opts.energyThreshold ?? 500
     this.startFrames = opts.startFrames ?? 3
     this.endSilenceFrames = Math.round((opts.endSilenceMs ?? 800) / frameMs)
+    this.pauseFrames = Math.round((opts.pauseMs ?? 240) / frameMs)
     this.maxUtteranceFrames = Math.round((opts.maxUtteranceMs ?? 15000) / frameMs)
     this.preRollFrames = Math.round((opts.preRollMs ?? 240) / frameMs)
   }
@@ -98,8 +107,16 @@ export class Vad {
     this.utterance.push(frame.slice())
     if (voiced) {
       this.silenceRun = 0
+      if (this.paused) {
+        this.paused = false
+        this.onResume?.()
+      }
     } else {
       this.silenceRun++
+      if (this.silenceRun === this.pauseFrames && this.pauseFrames < this.endSilenceFrames) {
+        this.paused = true
+        this.onPause?.(this.spoken())
+      }
     }
 
     const tooLong = this.utterance.length >= this.maxUtteranceFrames
@@ -108,7 +125,7 @@ export class Vad {
     }
   }
 
-  private finishUtterance() {
+  private spoken(): Int16Array {
     const total = this.utterance.reduce((n, f) => n + f.length, 0)
     const merged = new Int16Array(total)
     let o = 0
@@ -116,6 +133,12 @@ export class Vad {
       merged.set(f, o)
       o += f.length
     }
+    return merged
+  }
+
+  private finishUtterance() {
+    const merged = this.spoken()
+    this.paused = false
     this.inSpeech = false
     this.voicedRun = 0
     this.silenceRun = 0
@@ -129,6 +152,7 @@ export class Vad {
   }
 
   reset() {
+    this.paused = false
     this.inSpeech = false
     this.voicedRun = 0
     this.silenceRun = 0

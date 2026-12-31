@@ -14,19 +14,42 @@ const DEFAULT: Partial<Anthropic.MessageCreateParamsNonStreaming> = { output_con
 let client: Anthropic | null = null
 let clientKey = ""
 
+/**
+ * Load the rules and facts into Claude's cache while the greeting plays, so the
+ * first answer is as fast as the later ones. Same settings as a real reply, or
+ * the cache would not match.
+ */
+export async function warmClaude(opts: { apiKey: string; model: string; system: string }): Promise<void> {
+  if (!opts.apiKey) return
+  await claudeClient(opts.apiKey).messages.create(
+    {
+      model: opts.model,
+      max_tokens: 0,
+      ...(SETTINGS[opts.model] ?? DEFAULT),
+      system: [{ type: "text", text: opts.system, cache_control: { type: "ephemeral" } }],
+      messages: [{ role: "user", content: "Hello" }],
+    },
+    { timeout: 8000 },
+  )
+}
+
+function claudeClient(apiKey: string): Anthropic {
+  if (!client || clientKey !== apiKey) {
+    // No retries: a caller is waiting, and another model takes over instead.
+    client = new Anthropic({ apiKey, maxRetries: 0 })
+    clientKey = apiKey
+  }
+  return client
+}
+
 export async function askClaude(
   opts: { apiKey: string; model: string; system: string; messages: { role: string; content: string }[]; timeoutMs: number; signal?: AbortSignal },
 ): Promise<{ text: string; usage: Anthropic.Usage }> {
   if (!opts.apiKey) throw new Error("ANTHROPIC_API_KEY not set")
-  if (!client || clientKey !== opts.apiKey) {
-    // No retries: a caller is waiting, and another model takes over instead.
-    client = new Anthropic({ apiKey: opts.apiKey, maxRetries: 0 })
-    clientKey = opts.apiKey
-  }
   // Our greeting is not part of what the model sees: a conversation starts with the caller.
   const first = opts.messages.findIndex((m) => m.role === "user")
   const messages = opts.messages.slice(Math.max(0, first)).map((m) => ({ role: m.role === "assistant" ? ("assistant" as const) : ("user" as const), content: m.content }))
-  const res = await client.messages.create(
+  const res = await claudeClient(opts.apiKey).messages.create(
     {
       model: opts.model,
       max_tokens: 1000, // Includes its thinking. Replies themselves are short.

@@ -6,22 +6,22 @@ import { resamplePcm16 } from "../audio/mulaw"
 // PCM at 16 kHz and resamples to 8 kHz to match the rest of the pipeline. Voice,
 // model, and delivery come from live settings; the API key stays in .env.
 // `override` lets the preview endpoint synthesize unsaved settings.
-export async function synthesizeElevenLabs(
+async function request(
   text: string,
-  override: Partial<AppSettings> = {},
+  path: string,
+  override: Partial<AppSettings>,
   signal?: AbortSignal,
-): Promise<Int16Array> {
+): Promise<Response> {
   if (!config.tts.elevenLabsKey) throw new Error("ELEVENLABS_API_KEY not set")
 
   const s = { ...(await getSettings()), ...override }
-  const url = `https://api.elevenlabs.io/v1/text-to-speech/${s.elevenLabsVoiceId}?output_format=pcm_16000`
+  const url = `https://api.elevenlabs.io/v1/text-to-speech/${s.elevenLabsVoiceId}${path}`
   const res = await fetch(url, {
     method: "POST",
     signal,
     headers: {
       "xi-api-key": config.tts.elevenLabsKey,
       "Content-Type": "application/json",
-      Accept: "audio/pcm",
     },
     body: JSON.stringify({
       text,
@@ -36,6 +36,22 @@ export async function synthesizeElevenLabs(
     throw new Error(`ElevenLabs ${res.status}: ${(await res.text()).slice(0, 200)}`)
   }
 
+  return res
+}
+
+/** Phone audio (8 kHz µ-law) as it is made: the first piece after about 0.2 s. */
+export async function* streamElevenLabs(text: string, signal?: AbortSignal): AsyncGenerator<Buffer> {
+  const res = await request(text, "/stream?output_format=ulaw_8000", {}, signal)
+  if (!res.body) throw new Error("ElevenLabs sent no audio")
+  for await (const piece of res.body as unknown as AsyncIterable<Uint8Array>) if (piece.length) yield Buffer.from(piece)
+}
+
+export async function synthesizeElevenLabs(
+  text: string,
+  override: Partial<AppSettings> = {},
+  signal?: AbortSignal,
+): Promise<Int16Array> {
+  const res = await request(text, "?output_format=pcm_16000", override, signal)
   const buf = Buffer.from(await res.arrayBuffer())
   const pcm16k = new Int16Array(buf.length / 2)
   for (let i = 0; i < pcm16k.length; i++) pcm16k[i] = buf.readInt16LE(i * 2)

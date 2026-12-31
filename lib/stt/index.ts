@@ -5,7 +5,7 @@ export interface SttProvider {
   /** Load any expensive local resources before the first live utterance. */
   prepare?(): Promise<void>
   /** Transcribe an utterance of PCM16 mono audio at the given sample rate. */
-  transcribe(pcm: Int16Array, sampleRate: number): Promise<string>
+  transcribe(pcm: Int16Array, sampleRate: number, signal?: AbortSignal): Promise<string>
 }
 
 export function getStt(): SttProvider {
