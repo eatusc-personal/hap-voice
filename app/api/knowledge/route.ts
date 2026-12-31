@@ -25,6 +25,6 @@ export async function PUT(request: Request) {
     return NextResponse.json({ error: "content must be a string" }, { status: 400 })
   }
   await writeFile(knowledgePath(), content, "utf8")
-  // getKnowledge() re-reads on mtime change, so this applies on the next call.
+  // getPhoneRules() re-reads on mtime change, so this applies on the next call.
   return NextResponse.json({ ok: true })
 }

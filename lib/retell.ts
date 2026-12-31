@@ -10,6 +10,7 @@ import { createHmac, timingSafeEqual } from "node:crypto"
 import { config } from "@/lib/config"
 import { queryOne } from "@/lib/db"
 import { getSettings, updateSettings } from "@/lib/settings"
+import { getSiteFacts } from "@/lib/knowledge"
 import { systemPrompt } from "@/lib/llm/openrouter"
 
 const MAX_SIGNATURE_AGE_MS = 5 * 60 * 1000
@@ -70,13 +71,13 @@ async function retellApi(method: string, path: string, body?: unknown): Promise<
 // custom_analysis_data keys straight onto the calls columns.
 const ANALYSIS_FIELDS = [
   { type: "string", name: "caller_name", description: "The caller's name, if they gave one." },
-  { type: "string", name: "caller_company", description: "The company the caller is with, if mentioned." },
+  { type: "string", name: "caller_company", description: "The business the caller works for, if mentioned. Never a marketplace they sell on, such as Amazon." },
   { type: "string", name: "caller_email", description: "The caller's email address exactly as given.", examples: ["pat@acme.com"] },
   { type: "string", name: "reason", description: "Why they called, in one sentence." },
   { type: "string", name: "callback_number", description: "Callback phone number in E.164 format, if given.", examples: ["+14155551212"] },
   { type: "string", name: "message", description: "The message the caller wants passed along, in their own words." },
   { type: "string", name: "summary", description: "One or two sentence summary of the call." },
-  { type: "number", name: "spam_score", description: "0.0 = clearly a legitimate caller, 1.0 = clearly spam, a robocall, or a cold sales pitch. Use the full range." },
+  { type: "number", name: "spam_score", description: "0.0 = clearly a legitimate caller, 1.0 = clearly spam, a robocall, or a cold sales pitch BY THE CALLER. A caller asking about our prices or services is a customer: 0.0 to 0.1." },
   { type: "string", name: "spam_reason", description: "One sentence explaining the spam score." },
   { type: "boolean", name: "is_spam", description: "True if this call is spam, a robocall, or an unsolicited cold sales pitch." },
 ]
@@ -86,70 +87,98 @@ export interface ProvisionResult {
   created: boolean
 }
 
-// Create — or re-sync — the Retell agent from what the app already knows: the
-// receptionist system prompt (with the live knowledge base baked in, exactly as
-// the local pipeline uses it), the greeting, and the analysis fields above. The
-// agent's webhook is pointed at /api/retell/events, so no Retell dashboard
-// configuration is needed. Re-run after editing the greeting or knowledge base.
-export async function provisionRetellAgent(): Promise<ProvisionResult> {
-  if (!config.retell.apiKey) throw new Error("Set RETELL_API_KEY in .env.local first.")
+// What the agent is, built from what the app already knows: the prompt (phone
+// rules plus the website's facts), the greeting, and the analysis fields above.
+export async function agentSpec(over: { businessName?: string; greeting?: string } = {}) {
+  const settings = { ...(await getSettings()), ...over }
   const status = await getRetellStatus()
   if (!status.eventsUrl) throw new Error("Set PUBLIC_HOST in .env.local first (needed for the event webhook URL).")
-
-  const settings = await getSettings()
-  const llmBody = {
-    general_prompt: (await systemPrompt()).content,
-    begin_message: settings.greeting,
+  if (!getSiteFacts()) throw new Error("knowledge-site.md is missing. Run: npm run knowledge")
+  return {
+    llm: {
+      general_prompt: (await systemPrompt(over)).content,
+      begin_message: settings.greeting,
+      model_temperature: 0.2,
+      general_tools: [
+        {
+          type: "end_call",
+          name: "end_call",
+          description:
+            "Hang up. Use right after a goodbye, for a recorded message or press-one menu, and after declining a sales pitch.",
+        },
+      ],
+    },
+    agent: {
+      agent_name: `${settings.businessName} receptionist (hap-voice)`,
+      webhook_url: status.eventsUrl,
+      post_call_analysis_data: ANALYSIS_FIELDS,
+      language: "en-US",
+      max_call_duration_ms: 15 * 60_000,
+      end_call_after_silence_ms: 30_000,
+      boosted_keywords: ["Help a Product", "Amazon", "Walmart", "Shopify", "ACoS", "ZenCub", "ThrivePact"],
+    },
   }
-  const agentBody = {
-    agent_name: `${settings.businessName} receptionist (hap-voice)`,
-    webhook_url: status.eventsUrl,
-    post_call_analysis_data: ANALYSIS_FIELDS,
-    language: "en-US",
-  }
+}
 
-  // Update in place when the agent already exists (keeps the voice and any
-  // other dashboard tweaks); create from scratch otherwise.
-  const existingId = settings.retellAgentId || config.retell.agentId
+// Update an agent and publish it. Retell refuses edits to a published version,
+// so a published agent gets a new draft first. If anything fails before the
+// publish, calls keep using the published version (see registerRetellCall).
+async function updateAgent(agentId: string, spec: Awaited<ReturnType<typeof agentSpec>>): Promise<void> {
+  const path = encodeURIComponent(agentId)
+  let agent = await retellApi("GET", `/get-agent/${path}`)
+  if (agent.response_engine?.type !== "retell-llm") throw new Error("the Retell agent does not use a Retell LLM")
+  if (agent.is_published) {
+    agent = await retellApi("POST", `/create-agent-version/${path}`, { base_version: agent.version })
+  }
+  const v = agent.version
+  const llm = agent.response_engine
+  await retellApi("PATCH", `/update-retell-llm/${encodeURIComponent(llm.llm_id)}?version=${llm.version ?? v}`, spec.llm)
+  await retellApi("PATCH", `/update-agent/${path}?version=${v}`, spec.agent)
+  await retellApi("POST", `/publish-agent-version/${path}`, { version: v })
+}
+
+// A separate agent for trying changes. No phone number uses it.
+export async function createTestAgent(spec: Awaited<ReturnType<typeof agentSpec>>, voiceId: string): Promise<string> {
+  const llm = await retellApi("POST", "/create-retell-llm", { model: "gpt-4.1", ...spec.llm })
+  const { webhook_url: _unused, ...agent } = spec.agent
+  const made = await retellApi("POST", "/create-agent", {
+    response_engine: { type: "retell-llm", llm_id: llm.llm_id },
+    voice_id: voiceId,
+    ...agent,
+    agent_name: "TEST copy (hap-voice), not on the phone line",
+  })
+  return made.agent_id
+}
+
+export async function updateTestAgent(agentId: string, spec: Awaited<ReturnType<typeof agentSpec>>): Promise<void> {
+  if (agentId === (await getRetellAgentId())) throw new Error("that is the live agent, not a test copy")
+  const { webhook_url: _unused, ...agent } = spec.agent
+  const current = await retellApi("GET", `/get-agent/${encodeURIComponent(agentId)}`)
+  await retellApi("PATCH", `/update-retell-llm/${encodeURIComponent(current.response_engine.llm_id)}`, spec.llm)
+  await retellApi("PATCH", `/update-agent/${encodeURIComponent(agentId)}`, { ...agent, agent_name: current.agent_name })
+}
+
+// Create the live agent, or bring it up to date. Re-run after the greeting, the
+// phone rules or the website's facts change.
+export async function provisionRetellAgent(): Promise<ProvisionResult> {
+  if (!config.retell.apiKey) throw new Error("Set RETELL_API_KEY in .env.local first.")
+  const spec = await agentSpec()
+  const existingId = await getRetellAgentId()
   if (existingId) {
-    let agent: any = null
-    try {
-      agent = await retellApi("GET", `/get-agent/${encodeURIComponent(existingId)}`)
-    } catch {
-      // Agent was deleted on the Retell side — fall through and recreate.
-    }
-    if (agent) {
-      const llmId = agent.response_engine?.type === "retell-llm" ? agent.response_engine.llm_id : null
-      if (llmId) await retellApi("PATCH", `/update-retell-llm/${encodeURIComponent(llmId)}`, llmBody)
-      await retellApi("PATCH", `/update-agent/${encodeURIComponent(existingId)}`, agentBody)
-      await publishAgent(existingId)
-      return { agentId: existingId, created: false }
-    }
+    await updateAgent(existingId, spec)
+    return { agentId: existingId, created: false }
   }
-
-  const llm = await retellApi("POST", "/create-retell-llm", llmBody)
+  const llm = await retellApi("POST", "/create-retell-llm", spec.llm)
   if (typeof llm?.llm_id !== "string") throw new Error("Retell create-retell-llm returned no llm_id")
   const agent = await retellApi("POST", "/create-agent", {
     response_engine: { type: "retell-llm", llm_id: llm.llm_id },
     voice_id: "11labs-Adrian", // pleasant default; change any time in the Retell dashboard
-    ...agentBody,
+    ...spec.agent,
   })
   if (typeof agent?.agent_id !== "string") throw new Error("Retell create-agent returned no agent_id")
+  await retellApi("POST", `/publish-agent-version/${encodeURIComponent(agent.agent_id)}`, { version: agent.version ?? 0 })
   await updateSettings({ retellAgentId: agent.agent_id })
-  await publishAgent(agent.agent_id)
   return { agentId: agent.agent_id, created: true }
-}
-
-// Best-effort: registered calls use the latest agent version, but publishing
-// keeps dashboard test tools and version history tidy.
-async function publishAgent(agentId: string): Promise<void> {
-  try {
-    const agent = await retellApi("GET", `/get-agent/${encodeURIComponent(agentId)}`)
-    const version = typeof agent?.version === "number" ? agent.version : 0
-    await retellApi("POST", `/publish-agent-version/${encodeURIComponent(agentId)}`, { version })
-  } catch {
-    // Non-fatal.
-  }
 }
 
 // ─── Call handoff (dial-to-SIP mode) ─────────────────────────────────────────
@@ -167,6 +196,8 @@ export async function registerRetellCall(input: {
   if (!agentId) throw new Error("no Retell agent configured")
   const body: Record<string, unknown> = {
     agent_id: agentId,
+    // Never a half-edited draft: without this Retell uses the newest version.
+    agent_version: "latest_published",
     direction: "inbound",
     metadata: { local_call_id: input.localCallId, voice_provider: "retell" },
   }

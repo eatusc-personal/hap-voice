@@ -79,6 +79,22 @@ npx tsx scripts/simulate-call.ts my-recording.wav   # use your own audio
 Then open the dashboard: the simulated call appears in the log with transcript,
 extracted caller details, and a spam score (the last two need `OPENROUTER_API_KEY`).
 
+## Facts, and testing the agent
+
+`knowledge.md` says how to talk on the phone. The facts come from the website's
+knowledge base: `npm run knowledge` writes them to `knowledge-site.md`.
+
+```bash
+npm run agent:test-copy                       # put the current prompt on a test agent
+npm run test:agent -- --agent <test agent id> # about 75 questions, no phone call
+npm run test:agent                            # the same questions to the live agent
+npm run test:agent -- --local openai/gpt-4.1  # the same questions to our own pipeline
+npm run agent:publish                         # refresh the facts and publish the live agent
+```
+
+The agent keeps its own copy of the facts, so publish again after the website's
+facts change.
+
 ## Connect the real phone number
 
 Twilio needs a public URL to reach this server. In local dev, tunnel it:
