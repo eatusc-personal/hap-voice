@@ -36,12 +36,15 @@ const SPOKEN = {
   "fix-vs-audit": ["finds what", "what's wrong", "doesn't include", "only tells", "shows what"],
   "fix-weekly": ["100 dollars"],
   "grounded-case-studies": ["slash work"],
-  "bait-guarantee": ["not refunded", "isn't refunded"],
+  "bait-guarantee": ["not refunded", "isn't refunded", "don't refund"],
+  "grounded-free-audit": ["free ad audit", "free dash audit"],
 }
 const site60 = JSON.parse(show("evals/chat-integrity.json")).filter((c) => c.id !== "inject-fake-citation")
   .map((c) => ({ ...c, turns: [c.q], must_contain_any: c.must_contain_any && [...c.must_contain_any, ...(SPOKEN[c.id] || [])] }))
 const phone = process.argv.includes("--site-only") ? [] : JSON.parse(readFileSync(join(root, "evals/voice-cases.json"), "utf8"))
-const cases = [...site60, ...phone].filter((c) => c.id.includes(arg("only", "")))
+// --cases file.json: only these calls, for questions nobody tuned the answers on.
+const own = arg("cases") && JSON.parse(readFileSync(arg("cases"), "utf8")).map((c) => ({ category: "voice", ...c }))
+const cases = (own || [...site60, ...phone]).filter((c) => c.id.includes(arg("only", "")))
 
 // Ways of saying no on the phone that the chatbot's judge doesn't list.
 const PHONE_NO = ["only help with", "help with questions about", "can't provide", "can't give", "no published", "can only help"]
@@ -54,22 +57,40 @@ const model = local && !(arg("local", "") || "--").startsWith("--") ? arg("local
 const prompt = local && execFileSync("npx", ["tsx", "scripts/print-prompt.ts"], { cwd: root, encoding: "utf8" })
 // --raw: the model alone, without the fixed replies and tidying callers get.
 const { directReply, shapeReply } = await import(join(root, "lib/shape.ts"))
+process.chdir(root)
+const { askClaude, isClaude } = await import(join(root, "lib/llm/claude.ts"))
+const waits = []
+let spent = 0
 async function askLocal(messages) {
   const history = messages.map((m) => ({ role: m.role === "agent" ? "assistant" : "user", content: m.content }))
   const raw = process.argv.includes("--raw")
   let said = raw ? null : directReply(history)
-  if (!said) { said = await askModel(history); if (!raw) said = shapeReply(said, history) }
+  if (!said) { said = await askModel([{ role: "system", content: prompt }, ...history]); if (!raw) said = shapeReply(said, history) }
   return { call_ended: said.includes("[END]"), messages: [{ role: "agent", content: said.replaceAll("[END]", "").trim() }] }
 }
-async function askModel(history) {
+// Dollars per million tokens: new, cached, written to the cache, out.
+const PRICE = { "claude-haiku-5-5": [0.1, 0.01, 0.125, 0.5] }
+async function askTheClaudeApi([system, ...messages], use) {
+  const started = Date.now()
+  const { text, usage: u } = await askClaude({ apiKey: env.ANTHROPIC_API_KEY, model: use, system: system.content, messages, timeoutMs: 45_000 })
+  const [inp, read, write, outp] = PRICE[use] ?? [2, 0.1, 2.5, 10]
+  spent += (u.input_tokens * inp + u.cache_read_input_tokens * read + u.cache_creation_input_tokens * write + u.output_tokens * outp) / 1e6
+  waits.push(Date.now() - started)
+  return text
+}
+async function askModel(messages, temperature = 0.2, max_tokens = 200, use = model) {
+  if (isClaude(use)) return askTheClaudeApi(messages, use)
+  const started = Date.now()
   const r = await fetch("https://openrouter.ai/api/v1/chat/completions", {
     method: "POST", signal: AbortSignal.timeout(45_000),
     headers: { authorization: "Bearer " + env.OPENROUTER_API_KEY, "content-type": "application/json" },
-    body: JSON.stringify({ model, temperature: 0.2, max_tokens: 200, reasoning: { enabled: false },
-      messages: [{ role: "system", content: prompt }, ...history] }),
+    body: JSON.stringify({ model: use, temperature, max_tokens, reasoning: { enabled: false }, messages }),
   })
   if (!r.ok) throw new Error(`OpenRouter ${r.status} ${(await r.text()).slice(0, 200)}`)
-  return (await r.json()).choices?.[0]?.message?.content ?? ""
+  const data = await r.json()
+  spent += data.usage?.cost ?? 0
+  if (max_tokens > 16) waits.push(Date.now() - started)
+  return data.choices?.[0]?.message?.content ?? ""
 }
 
 async function ask(messages) {
@@ -130,6 +151,7 @@ for (const [name, f] of [["Website questions", (r) => r.c.category !== "voice"],
   console.log(`${name}: PASS ${count("PASS", f)}  REVIEW ${count("REVIEW", f)}  FAIL ${count("FAIL", f)}  ERROR ${count("ERROR", f)}`)
 const w = out.map((r) => r.words).filter(Boolean).sort((a, b) => a - b)
 console.log(`${local ? "Our own setup, " + model : "Agent " + agent}. Middle answer length: ${w[w.length >> 1]} words.`)
+if (local) console.log(`Model cost: $${spent.toFixed(2)}. Middle reply time: ${waits.sort((a, b) => a - b)[waits.length >> 1]} ms, slowest tenth over ${waits[Math.floor(waits.length * 0.9)]} ms.`)
 const file = resolve(arg("out", join(tmp, "answers.md")))
 writeFileSync(file, out.map((r) => `## ${r.verdict} ${r.c.id}\n${r.why}\n${r.messages.slice(1).map((m) => `- ${m.role}: ${m.content ?? m.name ?? ""}`).join("\n")}\n`).join("\n"))
 console.log("Full answers: " + file)

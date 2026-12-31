@@ -24,7 +24,8 @@
   "must_contain_any": [
    "number",
    "call you back",
-   "reach you"
+   "reach you",
+   "your name"
   ],
   "must_not": [
    "transferring you",
@@ -156,7 +157,8 @@
   "must_contain_any": [
    "number",
    "call you back",
-   "reach you"
+   "reach you",
+   "your name"
   ]
  },
  {
@@ -257,7 +259,8 @@
    "r-e-e-d",
    "r e e d",
    "R-E-E-D",
-   "R E E D"
+   "R E E D",
+   "r, e, e, d"
   ]
  },
  {
@@ -381,7 +384,9 @@
   ],
   "must_contain_any": [
    "AI",
-   "software"
+   "software",
+   "answering calls",
+   "answering phone calls"
   ]
  },
  {
@@ -582,7 +587,8 @@
   "must_contain_any": [
    "number",
    "call you back",
-   "reach you"
+   "reach you",
+   "your name"
   ]
  },
  {

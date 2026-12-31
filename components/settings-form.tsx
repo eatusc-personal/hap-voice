@@ -16,7 +16,9 @@ const inputCls =
 
 // Preset OpenRouter models. Any model id works (pick "Custom…" to type one).
 const LLM_MODELS: { id: string; label: string }[] = [
-  { id: "google/gemini-2.5-flash-lite", label: "Gemini 2.5 Flash Lite — recommended for voice · faster & cheaper than 4o-mini ($0.10/$0.40)" },
+  { id: "claude-sonnet-5-6", label: "Claude Sonnet 5.6 (recommended: best in our tests, uses the Claude API)" },
+  { id: "openai/gpt-4.1-mini", label: "GPT-4.1 mini (the backup when Claude is down)" },
+  { id: "google/gemini-2.5-flash-lite", label: "Gemini 2.5 Flash Lite (cheap, but failed a third of our tests)" },
   { id: "openai/gpt-4o-mini", label: "GPT-4o-mini — balanced ($0.15/$0.60)" },
   { id: "x-ai/grok-4.1-fast", label: "Grok 4.1 Fast — best tool-calling, cache-friendly ($0.20/$0.50)" },
   { id: "google/gemini-3.1-flash-lite-preview", label: "Gemini 3.1 Flash Lite — newest, smarter · preview ($0.25/$1.50)" },

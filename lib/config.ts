@@ -45,6 +45,7 @@ export const config = {
 
   llm: {
     apiKey: env("OPENROUTER_API_KEY"),
+    claudeKey: env("ANTHROPIC_API_KEY"), // for models named claude-...
     model: env("OPENROUTER_MODEL", "openai/gpt-4o-mini"),
     baseUrl: "https://openrouter.ai/api/v1",
   },

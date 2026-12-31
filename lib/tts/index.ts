@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs"
+import { createHash } from "node:crypto"
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { resamplePcm16 } from "../audio/mulaw"
 import { decodeWav } from "../audio/wav"
@@ -20,8 +21,47 @@ export interface TtsProvider {
 // The signal is aborted on barge-in; network providers pass it to fetch so an
 // interrupted reply stops synthesizing instead of finishing in the background.
 async function synthesize(text: string, signal?: AbortSignal): Promise<Int16Array> {
-  const { ttsProvider } = await getSettings()
+  const settings = await getSettings()
+  const { ttsProvider } = settings
   if (ttsProvider !== "elevenlabs") return speakWith(ttsProvider, text, signal)
+  // The greeting is the same words on every call: keep the recording, so it
+  // starts at once and is paid for once. No other reply is ever kept.
+  const saved = text === settings.greeting ? recordingPath(text, settings) : null
+  const hit = saved && readRecording(saved)
+  if (hit) return hit
+  const pcm = await fromElevenLabs(text, signal)
+  if (saved) saveRecording(saved, pcm)
+  return pcm
+}
+
+const RECORDINGS = join(process.cwd(), ".recordings")
+
+function recordingPath(text: string, s: Awaited<ReturnType<typeof getSettings>>): string {
+  const voice = [s.elevenLabsVoiceId, s.elevenLabsModel, s.ttsStability, s.ttsSpeed]
+  return join(RECORDINGS, createHash("sha256").update(JSON.stringify([text, ...voice])).digest("hex").slice(0, 32) + ".pcm")
+}
+
+function readRecording(path: string): Int16Array | null {
+  try {
+    const b = readFileSync(path)
+    return b.length > 1600 ? new Int16Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.length - (b.length % 2))) : null
+  } catch {
+    return null
+  }
+}
+
+function saveRecording(path: string, pcm: Int16Array): void {
+  try {
+    mkdirSync(RECORDINGS, { recursive: true })
+    writeFileSync(path + ".part", Buffer.from(pcm.buffer, pcm.byteOffset, pcm.byteLength))
+    renameSync(path + ".part", path)
+  } catch (err) {
+    console.error("[tts] could not keep a recording:", (err as Error).message)
+  }
+}
+
+async function fromElevenLabs(text: string, signal?: AbortSignal): Promise<Int16Array> {
+  const ttsProvider = "elevenlabs"
   // Two tries of 5 seconds: a caller hears nothing while we wait. There is no
   // switch to a lesser voice on purpose (Eric, 2026-12-31); see apology().
   const limit = () => AbortSignal.any([AbortSignal.timeout(5000), ...(signal ? [signal] : [])])

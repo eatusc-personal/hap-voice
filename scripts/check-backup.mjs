@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Could our own setup answer the phone right now, if Retell refused a call?
-// Checks the credit of the two services it needs. Exit 1 with the reason if not.
+// Can our own setup answer the phone right now? Asks Claude for one word, and
+// checks the credit of the other two services. Exit 1 with the reason if not.
 import { readFileSync } from "node:fs"
 import { join, resolve } from "node:path"
 
@@ -12,7 +12,17 @@ const get = async (name, url, headers) => {
   return r.json()
 }
 const bad = []
+// A real request: only that shows whether the key works and has credit left.
+const askClaude = async () => {
+  const r = await fetch("https://api.anthropic.com/v1/messages", {
+    method: "POST", signal: AbortSignal.timeout(20_000),
+    headers: { "x-api-key": env.ANTHROPIC_API_KEY ?? "", "anthropic-version": "2023-06-01", "content-type": "application/json" },
+    body: JSON.stringify({ model: "claude-sonnet-5-6", max_tokens: 64, output_config: { effort: "low" }, messages: [{ role: "user", content: "Say ok" }] }),
+  })
+  if (!r.ok) throw new Error(`Claude answered HTTP ${r.status}, so gpt-4.1-mini is answering callers: ${(await r.text()).slice(0, 160)}`)
+}
 await Promise.all([
+  askClaude().catch((e) => bad.push(e.message)),
   get("OpenRouter", "https://openrouter.ai/api/v1/key", { authorization: "Bearer " + env.OPENROUTER_API_KEY }).then(({ data: d }) => {
     if (d.limit_remaining != null && d.limit_remaining < 0.5) bad.push(`the OpenRouter key has $${Math.max(0, d.limit_remaining).toFixed(2)} left of its $${d.limit} ${d.limit_reset || ""} limit`)
   }).catch((e) => bad.push(e.message)),
