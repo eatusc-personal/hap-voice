@@ -26,6 +26,8 @@ const FAILURE_REASON = /^(error|dial_failed|dial_busy|dial_no_answer|concurrency
 export async function POST(request: Request) {
   const raw = await request.text()
   if (!verifyRetellSignature(raw, request.headers.get("x-retell-signature"))) {
+    // Every call from 2026-07-14 to 2026-12-31 was lost here without a trace.
+    console.error("[retell events] REJECTED: signature does not match. In Retell, set this app's API key as the webhook key.")
     return new NextResponse("Invalid Retell signature", { status: 401 })
   }
 

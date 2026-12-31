@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server"
-import { generateReply } from "@/lib/llm/openrouter"
+import { generateReply, splitEnd } from "@/lib/llm/openrouter"
 import type { AppSettings } from "@/lib/settings"
 
 export const runtime = "nodejs"
@@ -19,7 +19,7 @@ export async function POST(request: Request) {
   const started = Date.now()
   try {
     const reply = await generateReply([{ role: "user", content: message }], override)
-    return NextResponse.json({ reply, ms: Date.now() - started, model: override.llmModel })
+    return NextResponse.json({ reply: splitEnd(reply).text, ms: Date.now() - started, model: override.llmModel })
   } catch (err) {
     return NextResponse.json({ error: (err as Error).message }, { status: 500 })
   }

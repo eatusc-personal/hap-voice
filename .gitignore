@@ -26,3 +26,9 @@ kokoro/samples
 .env
 .env.*
 !.env.example
+
+.test-agent-id
+
+# Built from the private website repo by `npm run knowledge`
+knowledge-site.md
+models

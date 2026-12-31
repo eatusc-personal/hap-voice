@@ -1,10 +1,11 @@
 import { Vad } from "../audio/vad"
 import { mulawToPcm16, pcm16ToMulaw } from "../audio/mulaw"
 import { getStt } from "../stt"
-import { getTts } from "../tts"
+import { APOLOGY_TEXT, apology, getTts } from "../tts"
 import {
   type ChatMessage,
   generateReply,
+  splitEnd,
   extractCallDetails,
   scoreSpam,
 } from "../llm/openrouter"
@@ -44,6 +45,7 @@ export class CallSession {
   private history: ChatMessage[] = []
   private assistantSpeaking = false
   private currentMark = ""
+  private hangUpAfter: string | null = null
   private turnBusy = false
   private pendingUtterances: Int16Array[] = []
   private finalized = false
@@ -79,7 +81,11 @@ export class CallSession {
         this.onMedia(msg.media.payload)
         break
       case "mark":
-        if (msg.mark.name === this.currentMark) this.assistantSpeaking = false
+        if (msg.mark.name === this.currentMark) {
+          this.assistantSpeaking = false
+          // The goodbye has finished playing. Closing the stream ends the call.
+          if (this.hangUpAfter === this.currentMark) this.transport.close?.()
+        }
         break
       case "stop":
         await this.finalize()
@@ -141,6 +147,7 @@ export class CallSession {
     // playing, the caller has moved on, so a reply still being generated must
     // not be spoken. The turn's post-await guards drop it once aborted.
     this.currentTurnAbort?.abort()
+    this.hangUpAfter = null
 
     if (this.assistantSpeaking) {
       this.log("barge-in — caller interrupted")
@@ -207,7 +214,8 @@ export class CallSession {
       // never lands on top of the new turn.
       if (abort.signal.aborted) return
       const llmMs = Date.now() - llmStarted
-      if (!reply) reply = "Could you repeat that?"
+      const { text: spoken, end } = splitEnd(reply)
+      reply = spoken || (end ? "Goodbye." : "Could you repeat that?")
 
       this.log(`assistant (LLM ${llmMs}ms):`, reply)
       // Commit the reply to history only if it was actually spoken — a barge-in
@@ -215,6 +223,7 @@ export class CallSession {
       // never heard (which would also mislead the next turn's context).
       const spoke = await this.speak(reply, true, abort.signal)
       if (spoke) this.history.push({ role: "assistant", content: reply })
+      if (spoke && end) this.hangUpAfter = this.currentMark
       this.log(`turn ready in ${Date.now() - turnStarted}ms`)
     } catch (err) {
       this.log("turn error:", (err as Error).message)
@@ -239,7 +248,10 @@ export class CallSession {
       pcm = await this.tts.synthesize(text, signal)
     } catch (err) {
       if (signal?.aborted) return false
-      this.log("TTS error:", (err as Error).message)
+      this.log("TTS error, playing the recorded apology:", (err as Error).message)
+      if (record) await this.recordTurn("assistant", APOLOGY_TEXT)
+      this.sendAudio(apology())
+      this.hangUpAfter = this.currentMark
       return false
     }
     // Caller barged in while we were synthesizing — don't send stale audio.

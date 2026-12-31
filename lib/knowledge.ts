@@ -1,23 +1,26 @@
 import { readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
 
-// The ONLY set of facts the assistant is allowed to state about the business.
-// Cached, but keyed on the file's mtime so edits from the dashboard Knowledge
-// editor (which rewrites knowledge.md) take effect on the next call — no restart.
-let cache: { mtimeMs: number; content: string } | null = null
+// Two files, joined into one prompt section:
+//   knowledge.md       how to talk on the phone (edited by hand or on the dashboard)
+//   knowledge-site.md  the website's confirmed facts (npm run knowledge)
+// Cached on mtime, so an edit applies to the next local call without a restart.
+// A Retell agent holds its own copy: run a re-sync after a change.
+const cache = new Map<string, { mtimeMs: number; content: string }>()
 
-function knowledgePath(): string {
-  return join(process.cwd(), "knowledge.md")
-}
-
-export function getKnowledge(): string {
+function read(name: string): string {
   try {
-    const mtimeMs = statSync(knowledgePath()).mtimeMs
-    if (cache && cache.mtimeMs === mtimeMs) return cache.content
-    const content = readFileSync(knowledgePath(), "utf8").trim()
-    cache = { mtimeMs, content }
+    const path = join(process.cwd(), name)
+    const mtimeMs = statSync(path).mtimeMs
+    const hit = cache.get(name)
+    if (hit?.mtimeMs === mtimeMs) return hit.content
+    const content = readFileSync(path, "utf8").trim()
+    cache.set(name, { mtimeMs, content })
     return content
   } catch {
     return ""
   }
 }
+
+export const getPhoneRules = () => read("knowledge.md")
+export const getSiteFacts = () => read("knowledge-site.md")

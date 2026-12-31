@@ -1,3 +1,7 @@
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
+import { resamplePcm16 } from "../audio/mulaw"
+import { decodeWav } from "../audio/wav"
 import { getSettings } from "../settings"
 import { synthesizeSay } from "./say"
 import { synthesizePiper } from "./piper"
@@ -17,7 +21,30 @@ export interface TtsProvider {
 // interrupted reply stops synthesizing instead of finishing in the background.
 async function synthesize(text: string, signal?: AbortSignal): Promise<Int16Array> {
   const { ttsProvider } = await getSettings()
-  switch (ttsProvider) {
+  if (ttsProvider !== "elevenlabs") return speakWith(ttsProvider, text, signal)
+  // Two tries of 5 seconds: a caller hears nothing while we wait. There is no
+  // switch to a lesser voice on purpose (Eric, 2026-12-31); see apology().
+  const limit = () => AbortSignal.any([AbortSignal.timeout(5000), ...(signal ? [signal] : [])])
+  try {
+    return await speakWith(ttsProvider, text, limit())
+  } catch (err) {
+    if (signal?.aborted) throw err
+    console.error("[tts] ElevenLabs failed, trying once more:", (err as Error).message)
+    return speakWith(ttsProvider, text, limit())
+  }
+}
+
+/** A recording for when the voice service is down: same voice, no service needed. */
+export const APOLOGY_TEXT =
+  "I'm sorry, our phone system is having trouble right now. Please email info at help a product dot com, and we'll reply within one business day. Goodbye."
+
+export function apology(): Int16Array {
+  const { pcm, sampleRate } = decodeWav(readFileSync(join(process.cwd(), "assets/apology.wav")))
+  return resamplePcm16(pcm, sampleRate, TTS_RATE)
+}
+
+async function speakWith(provider: string, text: string, signal?: AbortSignal): Promise<Int16Array> {
+  switch (provider) {
     case "piper":
       return synthesizePiper(text)
     case "elevenlabs":
