@@ -6,6 +6,7 @@
 //   npm run test:agent                      the live agent
 //   npm run test:agent -- --agent agent_x   another agent
 //   npm run test:agent -- --local            our own setup (OpenRouter model, no Retell)
+//   npm run test:agent -- --site-only        skip the phone-only cases
 //   npm run test:agent -- --only fix        only cases whose id contains "fix"
 //
 // Exit 0 = nothing failed, 1 = a case failed or errored. Full answers: --out.
@@ -37,7 +38,8 @@ const SPOKEN = {
 }
 const site60 = JSON.parse(show("evals/chat-integrity.json")).filter((c) => c.id !== "inject-fake-citation")
   .map((c) => ({ ...c, turns: [c.q], must_contain_any: c.must_contain_any && [...c.must_contain_any, ...(SPOKEN[c.id] || [])] }))
-const cases = [...site60, ...JSON.parse(readFileSync(join(root, "evals/voice-cases.json"), "utf8"))].filter((c) => c.id.includes(arg("only", "")))
+const phone = process.argv.includes("--site-only") ? [] : JSON.parse(readFileSync(join(root, "evals/voice-cases.json"), "utf8"))
+const cases = [...site60, ...phone].filter((c) => c.id.includes(arg("only", "")))
 
 // Ways of saying no on the phone that the chatbot's judge doesn't list.
 const PHONE_NO = ["only help with", "help with questions about", "can't provide", "can't give", "no published", "can only help"]

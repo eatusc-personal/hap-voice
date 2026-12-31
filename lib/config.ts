@@ -30,6 +30,10 @@ export const config = {
 
   // Run with a subject and a body when a caller leaves a message. See lib/alert.ts.
   callAlertCommand: env("CALL_ALERT_COMMAND"),
+  // Where to post a signed email about each call and text. See lib/email.ts.
+  callEmailUrl: env("CALL_EMAIL_URL"),
+  callEmailKeyFile: env("CALL_EMAIL_KEY_FILE"),
+  dashboardUrl: env("DASHBOARD_URL"),
 
   retell: {
     apiKey: env("RETELL_API_KEY"),

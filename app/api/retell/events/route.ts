@@ -7,7 +7,7 @@ import {
   updateCall,
   type Call,
 } from "@/lib/db"
-import { alertNewMessages } from "@/lib/alert"
+import { sendAlerts } from "@/lib/alert"
 import { fetchOwnCall, verifyRetellSignature } from "@/lib/retell"
 import { getSettings } from "@/lib/settings"
 
@@ -104,7 +104,7 @@ export async function POST(request: Request) {
   console.log(`[retell events] ${event} → call ${record.id}`)
   // Not awaited: Retell gives up after 10 seconds. What fails here is retried.
   if (event === "call_analyzed") {
-    void alertNewMessages().catch((err) => console.error("[alert] error:", (err as Error).message))
+    void sendAlerts().catch((err) => console.error("[alert] error:", (err as Error).message))
   }
   return NextResponse.json({ ok: true })
 }
