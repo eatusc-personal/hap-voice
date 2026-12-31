@@ -52,7 +52,6 @@ describe("shapeReply", () => {
   it("makes one offer, not two", () => {
     expect(shapeReply("I don't have that information. I can pass your question to the team if you'd like. Would you like me to do that?", chat("Hello?", "Are you going public?")))
       .toBe("I don't have that information. I can pass your question to the team if you'd like.")
-    expect(shapeReply("We are based in Orange County, California, and work remotely. I can take a message if you want to reach the team.", chat("Hello?", "Where are you?"))).toBe("We are based in Orange County, California, and work remotely.")
   })
   it("makes web addresses, numbers and lists speakable", () => {
     const h = chat("Hello?", "Where?")
@@ -61,12 +60,6 @@ describe("shapeReply", () => {
     expect(shapeReply("Go to helpaproduct.com slash amazon dash listing dash ads dash fix.", h)).toBe("Go to helpaproduct.com slash amazon listing ads fix, with a dash between the words.")
     expect(shapeReply("Go to helpaproduct.com/weekly-ad-updates.", h)).toBe("Go to helpaproduct.com slash weekly ad updates, with a dash between the words.")
     expect(shapeReply("Call 213-410-2118. Email info@helpaproduct.com.", h)).toBe("Call 2 1 3, 4 1 0, 2 1 1 8. Email info@helpaproduct.com.")
-  })
-  it("keeps long answers to 60 words and whole sentences", () => {
-    const s = "This is a sentence of exactly eight words."
-    const out = shapeReply(Array(12).fill(s).join(" "), chat("Hello?", "Tell me"))
-    expect(out.split(" ").length).toBeLessThanOrEqual(60)
-    expect(out.endsWith("words.")).toBe(true)
   })
   it("hangs up only after a goodbye", () => {
     expect(shapeReply("We are in California. [END]", chat("Hello?", "Where are you?"))).toBe("We are in California.")
@@ -122,6 +115,17 @@ describe("reviewed cases", () => {
     const said = "Thanks, Dana. We reply within one business day. I can pass along that you'd prefer a call after three."
     expect(shapeReply(said, h("After three would be best."))).toBe(said)
     expect(directReply(h("We need a phone system that says press one for sales, press two for support."))).toBeNull()
+  })
+  it("never deletes what the caller needs", () => {
+    const keep: [string, string][] = [
+      ["Could you have Eric give me a call?", "Sure, I'll let Eric know you'd like a call. May I take your name?"],
+      ["Please leave a message for Eric. I need the revised quote.", "Of course. I can pass your request for the revised quote to Eric. Would you like me to include your phone number?"],
+      ["How do I get the free audit?", "The audit is free for Amazon and Walmart sellers. If you like, I can give you the link: helpaproduct.com slash free dash audit."],
+      ["What do I get for $399 and when do I pay?", "The $399 one-time fix covers up to five products on Amazon or Walmart. You get a listing file with new titles and bullets, an ads file with new campaigns, three new pictures, and a short report explaining what we changed. You upload the files to your own seller account. You pay after we deliver all the finished files to you by email."],
+      ["Before I hang up, I have two questions. First, what's your email?", "You can email us at info@helpaproduct.com. Have a great day!"],
+    ]
+    for (const [said, reply] of keep) expect(shapeReply(reply, h(said))).toBe(reply)
+    expect(directReply(chat(ASK, "Two one three, five five five, oh."))).toContain("all ten digits")
   })
   it("handles the last reviewed cases", () => {
     const again = directReply(chat(ASK, "213-555-0"))!

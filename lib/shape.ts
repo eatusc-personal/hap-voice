@@ -76,7 +76,9 @@ function phoneReply(said: string, asked: string, before: string): string | null 
   if (!wanted && d.length !== 7) return null
   if (d.length === 3) return asked === AGAIN ? AGAIN : REST
   // "213 555 0": a pause inside the number, not a missing area code.
-  if (d.length === 7) return areaCode || /\d{3}\D+\d{3}\D+\d\b/.test(said) ? AGAIN : AREA
+  const groups = said.split(/[,.;-]+/).map((g) => spokenDigits(g).digits.length).filter(Boolean)
+  const paused = /\d{3}\D+\d{3}\D+\d\b/.test(said) || (groups.length > 2 && groups.at(-1)! < 3)
+  if (d.length === 7) return areaCode || paused ? AGAIN : AREA
   return d.length > 3 && d.length < 10 ? AGAIN : null
 }
 
@@ -91,13 +93,13 @@ export function directReply(history: Turn[]): string | null {
 
 // ─── Tidying a model's reply ────────────────────────────────────────────────
 
-const OFFER = /^((would you like|do you want) (me to|us to|to (leave|know|hear|order|take)|more|any)\b|is there (something|anything) (specific|else)|can i help you with anything|let me know|may i take|can i take|i can (also )?(take|pass)\b.{0,60}\bif you|how (can|may) i (help|assist)|if you('d| would)? (want|like)\b.{0,12}\bi can)/i
-// An offer is right when we could not answer, or the caller wants something done.
-const NEEDS_OFFER = /sorry|don't have|do not have|not published|no published|can't|cannot|nobody|unable|order form|pass (your|this|that|the|it)|message|team (will|can)/i
-const WANTS_ACTION = /message|call me|call back|person|human|someone|speak|talk to|order|buy|hire|sign up|get started|interested|existing client|my (invoice|account|project)/i
+// Whole sentences that never carry anything a caller needs. Exact on purpose:
+// every wider rule we tried deleted something useful sooner or later.
+const FILLER_LINE = /^(is there (something|anything) (else|specific)( (i|we) can (help|assist)( you)?( with)?| you (need|want|would like)( to know)?( or need help with)?)?( today)?|can i help you with anything else( today)?|would you like (more|any more) (details|information)( (about|on) (it|this|that|either one))?|would you like to (know|hear) more|let me know if you (want|need|would like|have) (more|any|any more|any other) (details|information|questions))[?.!]*$/i
+// Then "anything else?" is the right thing to ask.
+const TOOK_MESSAGE = /\b(message|pass|team|sorry|don't have|can't)\b/i
 const SELLING = /\b(offer(ing)? you|great deal|your (business|google) listing|pre-?approved|our (seo|services|solutions))\b/i
-const BYE = /\b(bye|goodbye|adi[oó]s|that's (all|it)|have a (good|nice|great)|hang up|no,? thank|nothing else|i'm (good|all set)|take care(?! of))\b/i
-const MAX_WORDS = 60
+const BYE = /\b(good)?bye\b|adi[oó]s|\b(that's|that is) (all|it)\b|have a (good|great|nice)|\bno,? thank|nothing else|i'm (good|all set)|take care(?! of)/i
 const count = (s: string) => s.split(/\s+/).filter(Boolean).length
 
 // Pages the model may say without their dashes. They do not open without them.
@@ -135,23 +137,16 @@ export function shapeReply(reply: string, history: Turn[]): string {
     .trim())
   let parts = text.match(/[^.!?]+(?:[.!?](?!\s|$)[^.!?]*)*[.!?]*\s*/g)?.map((s) => s.trim()).filter(Boolean) ?? []
 
-  // "I can pass it on if you'd like. Would you like me to do that?" is one offer.
-  if (parts.length > 2 && /^would you like (me to|to)\b/i.test(parts.at(-1)!) && /\bi can (take|pass)\b/i.test(parts.at(-2)!)) parts = parts.slice(0, -1)
-  // "Would you like a store or software?" is a real question, not an offer.
-  while (parts.length > 1 && OFFER.test(parts.at(-1)!) && !/ or /i.test(parts.at(-1)!)) {
+  if (parts.length > 2 && /^would you like me to do that\?$/i.test(parts.at(-1)!)) parts = parts.slice(0, -1)
+  if (parts.length > 1 && FILLER_LINE.test(parts.at(-1)!)) {
     const rest = parts.slice(0, -1).join(" ")
-    // "Yes, I can hear you. How can I help?" needs its question.
-    if (count(rest) < 8 || NEEDS_OFFER.test(rest) || WANTS_ACTION.test(said)) break
-    parts = parts.slice(0, -1)
+    if (count(rest) >= 8 && !TOOK_MESSAGE.test(rest)) parts = parts.slice(0, -1)
   }
-  // Too long to listen to: drop from the end, but never a price, a "no" or a question.
-  const keep = /\$|\b(not|no|never|cannot|only)\b|n't\b|\?$/i
-  for (let i = parts.length - 1; i > 0 && count(parts.join(" ")) > MAX_WORDS; i--) if (!keep.test(parts[i])) parts.splice(i, 1)
   const out = parts.join(" ")
 
   // Never hang up on someone who did not say goodbye and is not selling.
   const saysBye = /(\b(good)?bye|adi[oó]s|take care|have a (good|great|nice|wonderful) \w+)[\s.!]*$/i.test(out)
   if (end && !saysBye && !BYE.test(said)) end = false
-  if (!end && saysBye && (BYE.test(said) || SELLING.test(said))) end = true
+  if (!end && saysBye && !/\?/.test(said + out) && (BYE.test(said) || SELLING.test(said))) end = true
   return end ? `${out || "Goodbye."} ${END}` : out
 }
