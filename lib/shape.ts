@@ -89,8 +89,8 @@ function missedReadBack(said: string, reply: string): string | null {
   const { runs } = digitRuns(said)
   const d = runs.length === 1 ? tenDigits(runs[0]) : ""
   if (d.length !== 10 || !/\b(my|the|best|phone|cell|call)\b.{0,20}\b(number|phone|cell|at|on|back)\b/i.test(said)) return null
-  if (/n't\b|\b(not|no|never|old|wrong|sorry|order|invoice|account|case|extension|ext|except|instead)\b/i.test(said)) return null
-  return spokenDigits(reply).digits.includes(d.slice(-4)) ? null : readBack(d)
+  if (/\?|n't\b|\b(area code|not|no|never|old|wrong|sorry|order|invoice|account|case|extension|ext|except|instead)\b/i.test(said)) return null
+  return spokenDigits(reply).digits.length >= 7 ? null : readBack(d)
 }
 
 // ─── Replies that need no model ─────────────────────────────────────────────
@@ -108,8 +108,8 @@ export function directReply(history: Turn[]): string | null {
 // every wider rule we tried deleted something useful sooner or later.
 const FILLER_LINE = /^(is there (something|anything) (else|specific)\b[^?]*|can i help you with anything else\b[^?]*|how (can|may) i (help|assist) you (further|today)|would you like (more|any more) (details|information)\b[^?]*|would you like to (know|hear)\b[^?]*|let me know if you (want|need|would like|have) (more|any|any more|any other) (details|information|questions)\b[^?]*)[?.!]*$/i
 // "Would you like me to take a message?" after a complete answer to a plain question.
-const MESSAGE_OFFER = /^(would you like me to|would you like to|can i|may i|how (can|may) i) (take a message|leave a message|help|assist|explain)\b[^?]*\?$/i
-const NO_ANSWER = /\b(not|no|nobody|can't|cannot|don't|sorry|only help)\b|n't\b/i
+const MESSAGE_OFFER = /^(would you like me to|would you like to|can i|may i|how (can|may) i) (take a message|leave a message|help|assist|explain)\b(?![^?]*\b(name|number|email)\b)[^?]*\?$/i
+const NO_ANSWER = /\b(message|away|not|no|nobody|can't|cannot|don't|sorry|only help)\b|n't\b/i
 const WANTS_PERSON = /\b(message|call|person|human|someone|somebody|anyone|talk|speak|order|buy|hire|meet|visit|help me|invoice|account|project)\b/i
 // Then "anything else?" is the right thing to ask.
 const TOOK_MESSAGE = /\b(message|pass|team|sorry|don't have|can't)\b/i
@@ -123,7 +123,7 @@ const DASHES = ", with a dash between the words"
 
 /** "slash a-b" becomes "slash a dash b". A longer one is said as words, and the dashes are explained once. */
 function sayPages(text: string): string {
-  let t = text.replace(/\bslash a\.? i\.? software\b/gi, "slash ai-software")
+  let t = text.replace(/\bslash a\.? ?i\.? software\b/gi, "slash ai-software")
   for (const page of PAGES) t = t.replace(new RegExp(`\\bslash ${page.replaceAll("-", "(?: dash |-| )")}\\b`, "gi"), `slash ${page}`)
   t = t.replace(/\bslash ([a-z0-9]+(?: dash [a-z0-9]+)+)/gi, (_, slug: string) => "slash " + slug.replaceAll(/ dash /gi, "-"))
   const long = [...t.matchAll(/\bslash ([a-z0-9]+(?:-[a-z0-9]+){2,})/gi)].at(-1)

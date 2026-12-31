@@ -144,6 +144,16 @@ describe("reviewed cases", () => {
     for (const no of ["Don't call my old number, 213-555-0147.", "My order number is 2345678901."])
       expect(shapeReply("Understood, thank you.", h(no))).toBe("Understood, thank you.")
   })
+  it("trusts the model when it dealt with the number", () => {
+    const keep: [string, string][] = [
+      ["Can you call me back at 213-555-0147? How much is the fix?", "The fix costs $399 for up to five products."],
+      ["Is the number on your website 213-410-2118?", "Yes, that's our phone number."],
+      ["Is Eric there?", "Eric is away from the phone right now, but I can pass along a message. May I take a message with your name and number?"],
+    ]
+    for (const [said, reply] of keep) expect(shapeReply(reply, h(said))).toBe(reply)
+    expect(shapeReply("I have 310-555-0147. Is that right?", h("My number is 555-0147, area code 310."))).toBe("I have 3 1 0, 5 5 5, 0 1 4 7. Is that right?")
+    expect(shapeReply("Go to helpaproduct.com slash A.I. software.", h("Where?"))).toBe("Go to helpaproduct.com slash ai dash software.")
+  })
   it("leaves emails alone and spells the AI page", () => {
     const mail = "I have dana__lee@yahoo.com. Is that right?"
     expect(shapeReply(mail, h("dana lee"))).toBe(mail)
