@@ -48,6 +48,9 @@ const PLAIN = new Set("it it's its is my the a number phone cell mobile best yes
 const words = (s: string) => s.toLowerCase().match(/[a-z']+/g) ?? []
 const isPlain = (said: string) => !/[$%#?]/.test(said) && words(said).every((w) => PLAIN.has(w) || w in DIGITS || w === "double" || w === "triple" || w === "dash")
 
+/** "five five three, three three two two" is "3,4". */
+const spokenParts = (s: string) => s.split(/[,.;-]+/).map((g) => spokenDigits(g).digits.length).filter(Boolean).join()
+
 function phoneReply(said: string, asked: string, before: string): string | null {
   const { runs } = digitRuns(said)
 
@@ -77,8 +80,17 @@ function phoneReply(said: string, asked: string, before: string): string | null 
   if (d.length === 3) return asked === AGAIN ? AGAIN : REST
   // Only "555 0147" is surely a number without its area code. Seven digits said
   // any other way may be a pause inside a longer number.
-  if (d.length === 7) return !areaCode && /(^|\D)\d{3}\D{0,2}\d{4}(\D|$)/.test(said) ? AREA : AGAIN
+  if (d.length === 7) return !areaCode && (/(^|\D)\d{3}\D{0,2}\d{4}(\D|$)/.test(said) || spokenParts(said) === "3,4") ? AREA : AGAIN
   return d.length > 3 && d.length < 10 ? AGAIN : null
+}
+
+/** The model moved on without reading a number back: read it back instead. */
+function missedReadBack(said: string, reply: string): string | null {
+  const { runs } = digitRuns(said)
+  const d = runs.length === 1 ? tenDigits(runs[0]) : ""
+  if (d.length !== 10 || !/\b(my|the|best|phone|cell|call)\b.{0,20}\b(number|phone|cell|at|on|back)\b/i.test(said)) return null
+  if (/\?|n't\b|\b(area code|not|no|never|old|wrong|sorry|order|invoice|account|case|extension|ext|except|instead)\b/i.test(said)) return null
+  return spokenDigits(reply).digits.length >= 7 ? null : readBack(d)
 }
 
 // ─── Replies that need no model ─────────────────────────────────────────────
@@ -94,7 +106,11 @@ export function directReply(history: Turn[]): string | null {
 
 // Whole sentences that never carry anything a caller needs. Exact on purpose:
 // every wider rule we tried deleted something useful sooner or later.
-const FILLER_LINE = /^(is there (something|anything) (else|specific)( (i|we) can (help|assist)( you)?( with)?| you (need|want|would like)( to know)?( or need help with)?)?( today)?|can i help you with anything else( today)?|would you like (more|any more) (details|information)( (about|on) (it|this|that|either one))?|would you like to (know|hear) more|let me know if you (want|need|would like|have) (more|any|any more|any other) (details|information|questions))[?.!]*$/i
+const FILLER_LINE = /^(is there (something|anything) (else|specific)\b[^?]*|can i help you with anything else\b[^?]*|how (can|may) i (help|assist) you (further|today)|would you like (more|any more) (details|information)\b[^?]*|would you like to (know|hear)\b[^?]*|let me know if you (want|need|would like|have) (more|any|any more|any other) (details|information|questions)\b[^?]*)[?.!]*$/i
+// "Would you like me to take a message?" after a complete answer to a plain question.
+const MESSAGE_OFFER = /^(would you like me to|would you like to|can i|may i|how (can|may) i) (take a message|leave a message|help|assist|explain)\b(?![^?]*\b(name|number|email)\b)[^?]*\?$/i
+const NO_ANSWER = /\b(message|away|not|no|nobody|can't|cannot|don't|sorry|only help)\b|n't\b/i
+const WANTS_PERSON = /\b(message|call|person|human|someone|somebody|anyone|talk|speak|order|buy|hire|meet|visit|help me|invoice|account|project)\b/i
 // Then "anything else?" is the right thing to ask.
 const TOOK_MESSAGE = /\b(message|pass|team|sorry|don't have|can't)\b/i
 const count = (s: string) => s.split(/\s+/).filter(Boolean).length
@@ -107,7 +123,7 @@ const DASHES = ", with a dash between the words"
 
 /** "slash a-b" becomes "slash a dash b". A longer one is said as words, and the dashes are explained once. */
 function sayPages(text: string): string {
-  let t = text.replace(/\bslash a\.? i\.? software\b/gi, "slash ai-software")
+  let t = text.replace(/\bslash a\.? ?i\.? software\b/gi, "slash ai-software")
   for (const page of PAGES) t = t.replace(new RegExp(`\\bslash ${page.replaceAll("-", "(?: dash |-| )")}\\b`, "gi"), `slash ${page}`)
   t = t.replace(/\bslash ([a-z0-9]+(?: dash [a-z0-9]+)+)/gi, (_, slug: string) => "slash " + slug.replaceAll(/ dash /gi, "-"))
   const long = [...t.matchAll(/\bslash ([a-z0-9]+(?:-[a-z0-9]+){2,})/gi)].at(-1)
@@ -134,11 +150,20 @@ export function shapeReply(reply: string, history: Turn[]): string {
     .trim())
   let parts = text.match(/[^.!?]+(?:[.!?](?!\s|$)[^.!?]*)*[.!?]*\s*/g)?.map((s) => s.trim()).filter(Boolean) ?? []
 
-  if (parts.length > 1 && FILLER_LINE.test(parts.at(-1)!)) {
+  // "I can pass it on if you like. Would you like me to do that?" asks twice.
+  if (parts.length > 2 && /^would you like me to (do that|take a message|pass (it|that|this) (on|along))( for the team)?\?$/i.test(parts.at(-1)!)) {
+    const before = parts.at(-2)!
+    if (/\bi can (take|pass)\b/i.test(before) && /\bif you('d| would)? (like|want)\b/i.test(before)) parts = parts.slice(0, -1)
+  }
+  if (parts.length > 1 && MESSAGE_OFFER.test(parts.at(-1)!)) {
+    const rest = parts.slice(0, -1).join(" ")
+    if (count(rest) >= 12 && !NO_ANSWER.test(rest) && !WANTS_PERSON.test(said)) parts = parts.slice(0, -1)
+  }
+  if (parts.length > 1 && FILLER_LINE.test(parts.at(-1)!) && !/ or /i.test(parts.at(-1)!)) {
     const rest = parts.slice(0, -1).join(" ")
     if (count(rest) >= 8 && !TOOK_MESSAGE.test(rest)) parts = parts.slice(0, -1)
   }
-  const out = parts.join(" ")
+  const out = missedReadBack(said, parts.join(" ")) ?? parts.join(" ")
 
   // Never hang up while asking something, or unless one of the two said goodbye.
   const weSaidBye = /(\b(good)?bye|adi[oó]s|take care|have a (good|great|nice|wonderful) \w+)[\s.!]*$/i.test(out)
