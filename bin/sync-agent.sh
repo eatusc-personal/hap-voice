@@ -46,7 +46,11 @@ if ! SITE_FACTS_FILE=.knowledge-next.md node scripts/test-agent.mjs --local goog
   if [ -n "$WHY" ] && ! grep -q '^ERROR' $STATE/test.txt; then
     echo "$WHY" > $STATE/failed-why; echo "$NOW" > $STATE/failed
   fi
-  problem "new facts NOT put on the phone line, the test failed. ${WHY:-$(grep -vE '^(PASS|REVIEW)' $STATE/test.txt | tail -3)}"
+  if [ -n "$WHY" ]; then
+    problem "new facts NOT put on the phone line, the test failed. $WHY"
+  else
+    problem "new facts NOT put on the phone line, the test could not run. $(grep -m1 -E '^ERROR|Error' $STATE/test.txt | cut -c1-200)"
+  fi
   exit 1
 fi
 tail -4 $STATE/test.txt | head -2
