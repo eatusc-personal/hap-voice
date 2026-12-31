@@ -65,19 +65,55 @@ describe("shapeReply", () => {
   })
   it("makes web addresses, numbers and lists speakable", () => {
     const h = chat("Hello?", "Where?")
-    expect(shapeReply("Go to https://www.helpaproduct.com/amazon-listing-ads-fix.", h)).toBe("Go to helpaproduct.com slash amazon listing ads fix.")
+    expect(shapeReply("Go to https://www.helpaproduct.com/amazon-listing-ads-fix.", h)).toBe("Go to helpaproduct.com slash amazon listing ads fix, with a dash between the words.")
     expect(shapeReply("It is at helpaproduct.com slash ai dash software.", h)).toBe("It is at helpaproduct.com slash ai dash software.")
-    expect(shapeReply("Go to helpaproduct.com slash amazon dash listing dash ads dash fix.", h)).toBe("Go to helpaproduct.com slash amazon listing ads fix.")
+    expect(shapeReply("Go to helpaproduct.com slash amazon dash listing dash ads dash fix.", h)).toBe("Go to helpaproduct.com slash amazon listing ads fix, with a dash between the words.")
     expect(shapeReply("Call 213-410-2118. Email info@helpaproduct.com.", h)).toBe("Call 2 1 3, 4 1 0, 2 1 1 8. Email info@helpaproduct.com.")
   })
-  it("keeps long answers to 50 words and whole sentences", () => {
+  it("keeps long answers to 60 words and whole sentences", () => {
     const s = "This is a sentence of exactly eight words."
     const out = shapeReply(Array(12).fill(s).join(" "), chat("Hello?", "Tell me"))
-    expect(out.split(" ").length).toBeLessThanOrEqual(50)
+    expect(out.split(" ").length).toBeLessThanOrEqual(60)
     expect(out.endsWith("words.")).toBe(true)
   })
   it("hangs up only after a goodbye", () => {
     expect(shapeReply("We are in California. [END]", chat("Hello?", "Where are you?"))).toBe("We are in California.")
     expect(shapeReply("Goodbye.", chat("Hello?", "That's all, bye."))).toBe("Goodbye. [END]")
+  })
+})
+
+// Found by a Codex review on 2026-12-31, each with the words that caused it.
+describe("reviewed cases", () => {
+  const READ = "I have 2 1 3, 5 5 5, 0 1 4 7. Is that right?"
+  const h = (said: string) => chat("Hello?", said)
+  it("does not hang up on a customer", () => {
+    for (const said of ["Do I press one to talk to a person?", "This is an urgent message for Eric about my account.", "I had to press two to get here"])
+      expect(directReply(h(said))).toBeNull()
+    expect(shapeReply("No thanks, we are all set. Goodbye.", h("I am calling on behalf of my boss to get a quote."))).not.toContain("[END]")
+  })
+  it("hangs up on recordings and after a farewell", () => {
+    for (const said of ["Press one for English. Press two for Chinese.", "To speak to an agent now, press nine.", "This is an important message about the car warranty. Press nine to speak to an agent."])
+      expect(directReply(h(said))).toBe("Goodbye. [END]")
+    expect(shapeReply("You too, have a great day! [END]", h("Thanks, take care."))).toContain("[END]")
+  })
+  it("reads back the number the caller meant", () => {
+    expect(directReply(chat(ASK, "213-555-0147, sorry, 310-555-0148"))).toContain("3 1 0, 5 5 5, 0 1 4 8")
+    expect(directReply(chat(ASK, "213-555-0147 or 310-555-0148"))).toBeNull()
+    expect(directReply(chat(READ, "No, the last three, 148"))).toContain("2 1 3, 5 5 5, 0 1 4 8")
+    expect(directReply(chat(READ, "No, the first four are 3105"))).toContain("3 1 0, 5 5 5, 0 1 4 7")
+    expect(directReply(chat(READ, "That is right, extension 1234"))).toBeNull()
+    expect(directReply(chat(READ, "That's not right, it's 310 555 0199"))).toContain("3 1 0, 5 5 5, 0 1 9 9")
+  })
+  it("does not mix in other numbers", () => {
+    expect(directReply(chat("Hello?", "We sell 310 products.", "What is your phone number?", "555-0147"))).toContain("area code")
+    expect(directReply(h("My order number is 2345678901."))).toBeNull()
+  })
+  it("keeps sentences that matter", () => {
+    const audit = "Yes, we can help with your Amazon or Walmart ads. If you have an ads account, the audit is free."
+    expect(shapeReply(audit, h("Can you help with my ads?"))).toBe(audit)
+    const which = "We run online stores and build custom AI tools. Would you like help with a store or with software?"
+    expect(shapeReply(which, h("What do you do?"))).toBe(which)
+    const long = "The $399 fix includes new titles and bullets for your listings, an ads file with new campaigns, three new pictures, and a short report explaining what we changed. You upload the files yourself and pay only after we deliver them. We cannot guarantee that your sales will go up after you upload the files."
+    expect(shapeReply(long, h("What do I get for $399 and do you guarantee sales?"))).toContain("cannot guarantee")
   })
 })
