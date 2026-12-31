@@ -12,6 +12,7 @@ import {
 } from "../llm/openrouter"
 import { sendAlerts } from "../alert"
 import { config } from "../config"
+import { restOf } from "../shape"
 import { getSettings } from "../settings"
 import {
   addTurn,
@@ -36,17 +37,21 @@ const MULAW_CHUNK = 3200 // ~400ms of 8kHz µ-law per media message
 
 const END_SILENCE_MS = 800
 
+type Heard = "heard" | "no" | "failed"
+
 /** A turn's thinking: what the caller said, and the answer to it. */
 interface Work {
   abort: AbortController
   heard: Promise<{ text: string; ms: number }>
+  /** The first sentence, as soon as it is written; null when it came all at once. */
+  first: Promise<string | null>
   reply: Promise<{ text: string; ms: number }>
 }
 
 export class CallSession {
-  // Speaking starts after 0.8 s of quiet, but thinking starts at a 0.24 s pause.
+  // Speaking starts after 0.8 s of quiet, but thinking starts at a 0.2 s pause.
   // If the caller goes on, that work is thrown away and nobody noticed.
-  private vad = new Vad({ sampleRate: 8000, endSilenceMs: END_SILENCE_MS, pauseMs: 240 })
+  private vad = new Vad({ sampleRate: 8000, endSilenceMs: END_SILENCE_MS, pauseMs: 200 })
   private ahead: Work | null = null
   private stt = getStt()
   private tts = getTts()
@@ -147,7 +152,8 @@ export class CallSession {
     this.startedAtMs = Date.now()
     this.log("started, from", this.fromNumber)
     void warmUp().catch((err) => this.log("model warm-up error:", (err as Error).message))
-    await this.speak((await getSettings()).greeting, /* record */ true)
+    const { greeting } = await getSettings()
+    if ((await this.speak(greeting)) === "heard") await this.recordTurn("assistant", greeting)
     if (sttReady) {
       await sttReady
       this.log(`STT ready in ${Date.now() - sttPrepareStarted}ms`)
@@ -189,15 +195,17 @@ export class CallSession {
     const abort = new AbortController()
     const started = Date.now()
     const heard = this.stt.transcribe(pcm, 8000, abort.signal).then((t) => ({ text: t.trim(), ms: Date.now() - started }))
+    let onFirst: (s: string | null) => void = () => {}
+    const first = new Promise<string | null>((resolve) => { onFirst = resolve })
     const reply = heard.then(async ({ text }) => {
       if (!text || abort.signal.aborted) return { text: "", ms: 0 }
       const asked = Date.now()
-      return { text: await generateReply([...this.history, { role: "user", content: text }], {}, abort.signal), ms: Date.now() - asked }
+      return { text: await generateReply([...this.history, { role: "user", content: text }], {}, abort.signal, onFirst), ms: Date.now() - asked }
     })
     // Whoever uses the work sees the error; work that is dropped has nobody.
     heard.catch(() => {})
-    reply.catch(() => {})
-    return { abort, heard, reply }
+    reply.then(() => onFirst(null), () => onFirst(null))
+    return { abort, heard, first, reply }
   }
 
   private onUtterance(pcm: Int16Array) {
@@ -239,33 +247,45 @@ export class CallSession {
       await this.recordTurn("caller", text)
       this.history.push({ role: "user", content: text })
 
+      // Start speaking the first sentence while the rest is being written.
+      const first = await work.first
+      if (abort.signal.aborted) return
+      const opening = first ? this.speak(first, abort.signal, { quietSince, more: true }) : null
+
       let reply: string
       let llmMs = 0
       try {
         ;({ text: reply, ms: llmMs } = await work.reply)
         this.llmFailures = 0
       } catch (err) {
-        // A barge-in aborts the request — that's expected, not an error, and the
-        // guard below drops the turn without logging a spurious failure.
-        if (abort.signal.aborted) return
+        // A barge-in aborts the request: expected, not an error.
+        if (abort.signal.aborted) return void (await this.keep(first, opening))
         this.log("LLM error:", (err as Error).message)
         // Twice in a row is an outage, not a blip. Don't make the caller repeat
         // themselves forever: play the recording, which says how to reach us.
         if (++this.llmFailures >= 2) return this.playApology()
         reply = "Sorry, I'm having trouble hearing you. Could you say that again?"
       }
-      // Caller interrupted while we were generating — abandon this reply so it
-      // never lands on top of the new turn.
-      if (abort.signal.aborted) return
       const { text: spoken, end } = splitEnd(reply)
       reply = spoken || (end ? "Goodbye." : "Could you repeat that?")
-
       this.log(`assistant (LLM ${llmMs}ms):`, reply)
-      // Commit the reply to history only if it was actually spoken — a barge-in
-      // mid-synthesis drops it, so the transcript can't show a reply the caller
-      // never heard (which would also mislead the next turn's context).
-      const spoke = await this.speak(reply, true, abort.signal, quietSince, end)
-      if (spoke) this.history.push({ role: "assistant", content: reply })
+
+      if (!first || !opening) {
+        // Caller interrupted while we were generating: abandon this reply so it
+        // never lands on top of the new turn.
+        if (abort.signal.aborted) return
+        await this.keep(reply, this.speak(reply, abort.signal, { quietSince, hangUp: end }))
+        return
+      }
+      const heardFirst = await opening
+      if (heardFirst === "failed") return
+      const rest = restOf(reply, first)
+      const heardRest = heardFirst === "heard" && !abort.signal.aborted
+        ? await this.speak(rest, abort.signal, { hangUp: end, before: first })
+        : "no"
+      // Keep only what the caller heard, so the next answer builds on that.
+      await this.keep(heardRest === "heard" ? reply : first, opening)
+      if (heardRest === "failed") await this.playApology()
     } catch (err) {
       this.log("turn error:", (err as Error).message)
     } finally {
@@ -279,38 +299,46 @@ export class CallSession {
 
   // ─── Speaking ─────────────────────────────────────────────────────────────
 
-  // Plays the voice as it is made. Returns true if the caller heard any of it,
-  // false if it was dropped (aborted by a barge-in, or TTS failed). Records the
-  // turn only when spoken.
-  private async speak(text: string, record: boolean, signal?: AbortSignal, quietSince?: number, hangUp = false): Promise<boolean> {
-    if (signal?.aborted) return false
+  /** Record a reply and remember it, but only if the caller heard it. */
+  private async keep(text: string | null, spoken: Promise<Heard> | null) {
+    if (!text || (await spoken) !== "heard") return
+    this.history.push({ role: "assistant", content: text })
+    await this.recordTurn("assistant", text)
+  }
+
+  // Plays the voice as it is made. "no": dropped by a barge-in before a sound.
+  // "failed": the voice broke; without `before`, the apology is already playing.
+  private async speak(
+    text: string,
+    signal?: AbortSignal,
+    opts: { quietSince?: number; more?: boolean; hangUp?: boolean; before?: string } = {},
+  ): Promise<Heard> {
     const started = Date.now()
     let heard = false
     try {
-      for await (const piece of this.tts.stream(text, signal)) {
-        // Caller barged in: what they heard so far stays in the record.
-        if (signal?.aborted) break
-        if (!heard) {
-          heard = true
-          this.startAudio()
-          this.log(`voice started in ${Date.now() - started}ms` + (quietSince ? `, caller waited ${Date.now() - quietSince}ms` : ""))
+      if (text) {
+        for await (const piece of this.tts.stream(text, signal, opts.before)) {
+          if (signal?.aborted) break
+          if (!heard) {
+            heard = true
+            if (!opts.before) this.startAudio()
+            this.log(`voice started in ${Date.now() - started}ms` + (opts.quietSince ? `, caller waited ${Date.now() - opts.quietSince}ms` : ""))
+          }
+          this.sendMulaw(piece)
         }
-        this.sendMulaw(piece)
       }
-      if (heard && !signal?.aborted) {
-        if (hangUp) this.hangUpAfter = this.currentMark
+      if (signal?.aborted) return heard ? "heard" : "no"
+      if (!opts.more) {
+        if (opts.hangUp) this.hangUpAfter = this.currentMark
         this.endAudio()
       }
+      return "heard"
     } catch (err) {
-      if (!signal?.aborted) {
-        this.log("TTS error, playing the recorded apology:", (err as Error).message)
-        if (heard && record) await this.recordTurn("assistant", text)
-        await this.playApology()
-        return false
-      }
+      if (signal?.aborted) return heard ? "heard" : "no"
+      this.log("TTS error, playing the recorded apology:", (err as Error).message)
+      if (!opts.before) await this.playApology()
+      return "failed"
     }
-    if (heard && record) await this.recordTurn("assistant", text)
-    return heard
   }
 
   /** The recording for an outage, then hang up. */

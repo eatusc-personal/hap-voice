@@ -43,13 +43,13 @@ function claudeClient(apiKey: string): Anthropic {
 }
 
 export async function askClaude(
-  opts: { apiKey: string; model: string; system: string; messages: { role: string; content: string }[]; timeoutMs: number; signal?: AbortSignal },
+  opts: { apiKey: string; model: string; system: string; messages: { role: string; content: string }[]; timeoutMs: number; signal?: AbortSignal; onText?: (soFar: string) => void },
 ): Promise<{ text: string; usage: Anthropic.Usage }> {
   if (!opts.apiKey) throw new Error("ANTHROPIC_API_KEY not set")
   // Our greeting is not part of what the model sees: a conversation starts with the caller.
   const first = opts.messages.findIndex((m) => m.role === "user")
   const messages = opts.messages.slice(Math.max(0, first)).map((m) => ({ role: m.role === "assistant" ? ("assistant" as const) : ("user" as const), content: m.content }))
-  const res = await claudeClient(opts.apiKey).messages.create(
+  const stream = claudeClient(opts.apiKey).messages.stream(
     {
       model: opts.model,
       max_tokens: 1000, // Includes its thinking. Replies themselves are short.
@@ -58,8 +58,11 @@ export async function askClaude(
       system: [{ type: "text", text: opts.system, cache_control: { type: "ephemeral" } }],
       messages,
     },
-    { signal: opts.signal, timeout: opts.timeoutMs },
+    // The timeout covers the whole reply, not only its start.
+    { signal: AbortSignal.any([AbortSignal.timeout(opts.timeoutMs), ...(opts.signal ? [opts.signal] : [])]), timeout: opts.timeoutMs },
   )
+  if (opts.onText) stream.on("text", (_, soFar) => opts.onText?.(soFar))
+  const res = await stream.finalMessage()
   const text = res.content.map((b) => (b.type === "text" ? b.text : "")).join(" ").trim()
   if (res.stop_reason !== "end_turn" || !text) throw new Error(`Claude gave no full reply (${res.stop_reason})`)
   return { text, usage: res.usage }

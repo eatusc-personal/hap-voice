@@ -14,7 +14,7 @@ export const TTS_RATE = 8000
 
 export interface TtsProvider {
   /** Phone audio (8 kHz µ-law) in pieces, the first as early as possible. */
-  stream(text: string, signal?: AbortSignal): AsyncGenerator<Buffer>
+  stream(text: string, signal?: AbortSignal, before?: string): AsyncGenerator<Buffer>
 }
 
 // Provider is resolved per utterance from live settings, so changing the voice in
@@ -35,7 +35,7 @@ async function synthesize(text: string, signal?: AbortSignal): Promise<Int16Arra
   return pcm
 }
 
-async function* stream(text: string, signal?: AbortSignal): AsyncGenerator<Buffer> {
+async function* stream(text: string, signal?: AbortSignal, before?: string): AsyncGenerator<Buffer> {
   const { ttsProvider, greeting } = await getSettings()
   if (ttsProvider !== "elevenlabs" || text === greeting) {
     yield pcm16ToMulaw(await synthesize(text, signal))
@@ -43,7 +43,7 @@ async function* stream(text: string, signal?: AbortSignal): AsyncGenerator<Buffe
   }
   let heard = false
   try {
-    for await (const piece of streamElevenLabs(text, voiceLimit(signal))) {
+    for await (const piece of streamElevenLabs(text, voiceLimit(signal), before)) {
       heard = true
       yield piece
     }
@@ -52,7 +52,7 @@ async function* stream(text: string, signal?: AbortSignal): AsyncGenerator<Buffe
     // Once the caller has heard a part, starting over would repeat it.
     if (signal?.aborted || heard) throw err
     console.error("[tts] ElevenLabs failed, trying once more:", (err as Error).message)
-    yield* streamElevenLabs(text, voiceLimit(signal))
+    yield* streamElevenLabs(text, voiceLimit(signal), before)
   }
 }
 

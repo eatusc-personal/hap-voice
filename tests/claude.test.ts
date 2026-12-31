@@ -1,7 +1,24 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const { create } = vi.hoisted(() => ({ create: vi.fn() }))
-vi.mock("@anthropic-ai/sdk", () => ({ default: class { messages = { create } } }))
+vi.mock("@anthropic-ai/sdk", () => ({ default: class {
+    messages = {
+      stream: (...args: unknown[]) => {
+        let onText = (_new: string, _all: string) => { void _new; void _all }
+        return {
+          on: (_: string, f: typeof onText) => { onText = f },
+          finalMessage: async () => {
+            const r = await create(...args)
+            let all = ""
+            for (const word of (r.content.at(-1).text as string).split(/(?<= )/)) onText(word, (all += word))
+            if (r.breaks) throw new Error("connection lost")
+            return r
+          },
+        }
+      },
+    }
+  },
+}))
 vi.mock("../lib/settings", () => ({ getSettings: async () => ({ llmModel: "claude-sonnet-5-6", businessName: "Help a Product" }) }))
 vi.mock("../lib/config", () => ({ config: { llm: { apiKey: "o", claudeKey: "c", baseUrl: "https://backup.test" } } }))
 import { generateReply } from "../lib/llm/openrouter"
@@ -29,6 +46,18 @@ describe("replies from Claude", () => {
       expect(await generateReply(call)).toBe("From the backup.")
       expect(JSON.parse(String(backup.mock.lastCall?.[1].body)).model).toBe("openai/gpt-4.1-mini")
     }
+  })
+  it("hands over the first sentence early, and the full reply starts with it", async () => {
+    const firsts: string[] = []
+    create.mockResolvedValue(ok("It's $399, once, for up to 5 products. You pay after we deliver. What's your name?"))
+    const reply = await generateReply(call, {}, undefined, (s) => firsts.push(s))
+    expect(firsts).toEqual(["It's $399, once, for up to 5 products."])
+    expect(reply).toBe("It's $399, once, for up to 5 products. You pay after we deliver. What's your name?")
+  })
+  it("keeps to the first sentence when Claude breaks off after it", async () => {
+    create.mockResolvedValue({ ...ok("It's $399, once, for up to 5 products. You pay af"), breaks: true })
+    expect(await generateReply(call, {}, undefined, () => {})).toBe("It's $399, once, for up to 5 products.")
+    expect(backup).not.toHaveBeenCalled()
   })
   it("asks nobody else when the caller interrupted", async () => {
     const stop = new AbortController()

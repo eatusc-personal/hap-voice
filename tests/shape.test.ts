@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { directReply, shapeReply, spokenDigits } from "../lib/shape"
+import { firstSentence, directReply, shapeReply, spokenDigits } from "../lib/shape"
 
 const chat = (...t: string[]) => t.map((content, i) => ({ role: (t.length - i) % 2 ? "user" : "assistant", content }))
 const ASK = "What is the best phone number to reach you?"
@@ -178,5 +178,20 @@ describe("reviewed cases", () => {
     expect(shapeReply(which, h("What do you do?"))).toBe(which)
     const long = "The $399 fix includes new titles and bullets for your listings, an ads file with new campaigns, three new pictures, and a short report explaining what we changed. You upload the files yourself and pay only after we deliver them. We cannot guarantee that your sales will go up after you upload the files."
     expect(shapeReply(long, h("What do I get for $399 and do you guarantee sales?"))).toContain("cannot guarantee")
+  })
+})
+
+describe("firstSentence", () => {
+  const h = [{ role: "user", content: "How much?" }]
+  it("waits until the sentence is over and long enough", () => {
+    expect(firstSentence("It's $399, once, for 5 products.", h)).toBeNull()
+    expect(firstSentence("It's $399, once, for 5 products. You", h)).toBe("It's $399, once, for 5 products.")
+    expect(firstSentence("No. It's three in total. We", h)).toBe("No. It's three in total.")
+    expect(firstSentence("Version 2.5 costs the same as before", h)).toBeNull()
+  })
+  it("leaves page addresses, the hang-up mark and phone numbers to shapeReply", () => {
+    expect(firstSentence("It's at helpaproduct.com slash free dash audit. You can", h)).toBeNull()
+    expect(firstSentence("Thanks for calling us today. [END]", h)).toBeNull()
+    expect(firstSentence("Thanks, I have noted that down. What", [{ role: "user", content: "My number is 213 555 0148" }])).toBeNull()
   })
 })

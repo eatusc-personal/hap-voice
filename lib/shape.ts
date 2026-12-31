@@ -134,6 +134,24 @@ function sayPages(text: string): string {
   return t.replace(/\bslash ([a-z0-9]+(?:-[a-z0-9]+)+)/gi, (_, slug: string) => "slash " + slug.replaceAll("-", slug.split("-").length > 2 ? " " : " dash "))
 }
 
+/**
+ * The first sentence of a reply that is still being written, once it can no
+ * longer change: what follows has begun, it is long enough to cover the wait for
+ * the rest, and shapeReply has nothing to do that needs the whole reply.
+ */
+export function firstSentence(soFar: string, history: Turn[]): string | null {
+  const first = /^\s*(\S[\s\S]{19,}?[.!?])\s+[^\s[]/.exec(soFar)?.[1]
+  if (!first || /slash|\/|\*|`|\[/i.test(first)) return null
+  // A number the model forgot to read back replaces the whole reply.
+  if (digitRuns(history.at(-1)?.content ?? "").runs.some((r) => r.length >= 10)) return null
+  return shapeReply(first, history) || null
+}
+
+/** What is left to say of a shaped reply after its first sentence was spoken. */
+export function restOf(reply: string, first: string): string {
+  return reply.startsWith(first) ? reply.slice(first.length).trim() : reply
+}
+
 /** The model's reply as it should be spoken. Keeps or drops the hang-up mark. */
 export function shapeReply(reply: string, history: Turn[]): string {
   const said = history.at(-1)?.content ?? ""

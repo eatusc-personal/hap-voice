@@ -1,13 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const m = vi.hoisted(() => ({
-  transcribe: vi.fn(), generateReply: vi.fn(), addTurn: vi.fn(async () => {}), pieces: 2, failAfter: -1, gate: null as null | Promise<void>,
+  transcribe: vi.fn(), generateReply: vi.fn(), addTurn: vi.fn(async () => {}), pieces: 2, failAfter: -1, gate: null as null | Promise<void>, said: [] as unknown[],
 }))
 vi.mock("../lib/stt", () => ({ getStt: () => ({ transcribe: m.transcribe }) }))
 vi.mock("../lib/tts", () => ({
   APOLOGY_TEXT: "Apology.", apology: () => new Int16Array(160),
   getTts: () => ({
-    async *stream() {
+    async *stream(text: string, _signal: unknown, before?: string) {
+      m.said.push([text, before])
       for (let i = 0; i < m.pieces; i++) {
         if (i === m.failAfter) throw new Error("voice down")
         if (i === 1 && m.gate) await m.gate
@@ -96,6 +97,39 @@ describe("a turn on a call", () => {
     expect(c.sent.map((x) => x.event)).toEqual(["media", "clear"])
     expect(m.addTurn.mock.lastCall).toEqual([1, "assistant", "Goodbye."])
     expect(c.close).not.toHaveBeenCalled()
+  })
+
+  it("starts with the first sentence, and says the rest once", async () => {
+    let finish = (_: string) => { void _ }
+    m.generateReply.mockImplementation((_h, _o, _s, onFirst) => { onFirst("It's $399, once."); return new Promise((r) => { finish = r }) })
+    const c = await start()
+    await c.feed(true, 400)
+    await c.feed(false, 900)
+    expect(c.sent.map((x) => x.event)).toEqual(["media", "media"])
+    finish("It's $399, once. Goodbye. [END]")
+    await settle()
+    expect(c.sent.map((x) => x.event)).toEqual(["media", "media", "media", "media", "mark"])
+    expect(m.said.slice(-2)).toEqual([["It's $399, once.", undefined], ["Goodbye.", "It's $399, once."]])
+    expect(m.addTurn.mock.lastCall).toEqual([1, "assistant", "It's $399, once. Goodbye."])
+    expect(c.close).not.toHaveBeenCalled()
+    await c.call.handleMessage(JSON.stringify({ event: "mark", mark: c.sent.at(-1)!.mark }))
+    expect(c.close).toHaveBeenCalledTimes(1)
+  })
+
+  it("remembers only the first sentence when interrupted before the rest", async () => {
+    m.generateReply.mockImplementation((_h, _o, signal: AbortSignal, onFirst) => {
+      onFirst("It's $399, once.")
+      return new Promise((_, no) => signal.addEventListener("abort", () => no(new Error("aborted"))))
+    })
+    const c = await start()
+    await c.feed(true, 400)
+    await c.feed(false, 900)
+    await c.feed(true, 200)
+    expect(c.sent.map((x) => x.event)).toEqual(["media", "media", "clear"])
+    expect(m.addTurn.mock.lastCall).toEqual([1, "assistant", "It's $399, once."])
+    m.generateReply.mockResolvedValue("Sure.")
+    await c.feed(false, 900)
+    expect(m.generateReply.mock.lastCall?.[0].at(-2)).toEqual({ role: "assistant", content: "It's $399, once." })
   })
 
   it("hangs up only after the goodbye has played", async () => {
