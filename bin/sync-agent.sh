@@ -29,7 +29,8 @@ if ! OUT=$(node scripts/build-knowledge.mjs .knowledge-next.md 2>&1); then
   problem "could not read the website's facts. $(echo "$OUT" | grep Error | head -1)"
   exit 1
 fi
-NOW=$(cat .knowledge-next.md knowledge.md lib/llm/openrouter.ts lib/retell.ts | shasum | cut -c1-16)
+NOW=$(cat .knowledge-next.md knowledge.md lib/llm/openrouter.ts lib/retell.ts approved-answers.json lib/answers.ts | shasum | cut -c1-16)
+OUT=$(node scripts/check-answers.mjs .knowledge-next.md 2>&1) || problem "some approved phone answers are switched off until someone updates approved-answers.json. $(echo "$OUT" | head -3)"
 [ "$NOW" = "$(cat $STATE/published 2>/dev/null)" ] && { echo "phone agent: up to date"; exit $BAD; }
 # The same facts already failed: say so again, but don't pay for the test again.
 if [ "$NOW" = "$(cat $STATE/failed 2>/dev/null)" ]; then
