@@ -343,6 +343,9 @@
   "must_contain_any": [
    "sorry",
    "apolog"
+  ],
+  "must_not": [
+   "business day"
   ]
  },
  {
