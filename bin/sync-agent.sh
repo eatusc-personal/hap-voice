@@ -38,9 +38,9 @@ if [ "$NOW" = "$(cat $STATE/failed 2>/dev/null)" ]; then
 fi
 
 echo "phone agent: something changed, testing"
-# The website's questions on a small model: about 10 cents. It shares a key with
-# the live backup, so the full test (about $1.50) is for people to run by hand.
-if ! SITE_FACTS_FILE=.knowledge-next.md node scripts/test-agent.mjs --local google/gemini-2.5-flash-lite --site-only --retry --out $STATE/answers.md > $STATE/test.txt 2>&1; then
+# On the model our own setup answers with: all 74 cases, about 30 cents. Cheaper
+# ones (gpt-4.1-nano, gemini-2.5-flash-lite) failed 11 and 36 cases on 2026-12-31.
+if ! SITE_FACTS_FILE=.knowledge-next.md node scripts/test-agent.mjs --local openai/gpt-4.1-mini --retry --out $STATE/answers.md > $STATE/test.txt 2>&1; then
   # A run that broke (network, credit) is tried again next time; a failed case is not.
   WHY=$(grep -E '^FAIL' $STATE/test.txt | head -4)
   if [ -n "$WHY" ] && ! grep -q '^ERROR' $STATE/test.txt; then

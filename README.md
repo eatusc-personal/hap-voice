@@ -88,7 +88,7 @@ knowledge base: `npm run knowledge` writes them to `knowledge-site.md`.
 npm run agent:test-copy                       # put the current prompt on a test agent
 npm run test:agent -- --agent <test agent id> # about 75 questions, no phone call
 npm run test:agent                            # the same questions to the live agent
-npm run test:agent -- --local openai/gpt-4.1  # the same questions to our own pipeline
+npm run test:agent -- --local openai/gpt-4.1-mini  # the same questions to our own pipeline
 npm run agent:publish                         # refresh the facts and publish the live agent
 ```
 
