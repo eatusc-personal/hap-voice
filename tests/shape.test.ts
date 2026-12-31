@@ -92,7 +92,7 @@ describe("reviewed cases", () => {
     expect(shapeReply("No thanks, we are all set. Goodbye.", h("I am calling on behalf of my boss to get a quote."))).not.toContain("[END]")
   })
   it("hangs up on recordings and after a farewell", () => {
-    for (const said of ["Press one for English. Press two for Chinese.", "To speak to an agent now, press nine.", "This is an important message about the car warranty. Press nine to speak to an agent."])
+    for (const said of ["Press one for English. Press two for Chinese.", "This is an important message about the car warranty. Press nine to speak to an agent."])
       expect(directReply(h(said))).toBe("Goodbye. [END]")
     expect(shapeReply("You too, have a great day! [END]", h("Thanks, take care."))).toContain("[END]")
   })
@@ -105,11 +105,24 @@ describe("reviewed cases", () => {
       expect(directReply(chat(ASK, said))).toBeNull()
     for (const said of ["No, use 310-555-0148, not 213-555-0147.", "No, the last two are 48, not 47.", "No, the area code is 310 and the last four are 0148.", "No, the first three after the area code are 556.", "No, the last four are 0148, extension 1234.", "No, the last three, 148"])
       expect(directReply(chat(READ, said))).toBeNull()
+    for (const said of ["Don't call 213-555-0147. That's my old number.", "It's 213-555-0147 but only after five", "213-555-0147, ask for Dana"])
+      expect(directReply(chat(ASK, said))).toBeNull()
+    expect(directReply(chat(ASK, "213-555-0", "That number sounds short. What's the area code?", "Ending in 248."))).toBeNull()
     expect(directReply(chat(ASK, "213 555 0", "That number sounds short. What's the area code?", "The last three are 247."))).toBeNull()
   })
   it("does not take a sales call or callback instructions for a goodbye", () => {
     expect(shapeReply("Yes, we can take care of your Amazon ads.", h("Can you take care of our Amazon ads?"))).not.toContain("[END]")
+    expect(directReply(h("Press two for sales when you call back."))).toBeNull()
     expect(directReply(h("When you call back, press two for sales."))).toBeNull()
+  })
+  it("says every page so that it can be typed", () => {
+    const both = "Go to helpaproduct.com slash amazon dash listing dash ads dash fix or slash walmart dash listing dash ads dash fix."
+    expect(shapeReply(both, h("How do I order?"))).toBe("Go to helpaproduct.com slash amazon listing ads fix or slash walmart listing ads fix, with a dash between the words.")
+    expect(shapeReply("It's at helpaproduct.com/work/sme-finance-command-center.", h("Where?"))).toBe("It's at helpaproduct.com slash work slash sme finance command center, with a dash between the words.")
+    const said = "Go to helpaproduct.com slash weekly ad updates, with a dash between the words."
+    expect(shapeReply(said, h("Where?"))).toBe(said)
+    const ask = "We run online stores and build custom software. Would you like to know about stores or software?"
+    expect(shapeReply(ask, h("What do you do?"))).toBe(ask)
   })
   it("does not mix in other numbers", () => {
     expect(directReply(chat("Hello?", "We sell 310 products.", "What is your phone number?", "555-0147"))).toContain("area code")
