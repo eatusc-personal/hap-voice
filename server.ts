@@ -5,12 +5,14 @@ import next from "next"
 import { WebSocketServer, WebSocket } from "ws"
 import { config } from "./lib/config"
 import { CallSession } from "./lib/telephony/call-session"
+import { startWhisperServer } from "./lib/stt/whisper"
 
 const dev = process.env.NODE_ENV !== "production"
 const app = next({ dev })
 const handle = app.getRequestHandler()
 
 async function main() {
+  startWhisperServer()
   await app.prepare()
 
   const server = createServer((req, res) => {

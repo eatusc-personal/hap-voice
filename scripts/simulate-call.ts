@@ -100,23 +100,25 @@ async function main() {
   )
   console.log("→ greeting spoken")
 
-  // 4. Feed caller audio as 20ms media frames, then trailing silence to close the utterance.
-  const mulaw = pcm16ToMulaw(caller8k)
-  const callerPcmFramed = mulawToPcm16(mulaw)
-  for (let off = 0; off < callerPcmFramed.length; off += 160) {
-    const b64 = pcm16ToMulaw(frame160(callerPcmFramed, off)).toString("base64")
-    void session.handleMessage(mediaMessage(streamSid, b64))
+  // 4. Speak each line at the speed of a real call, one 20ms frame at a time and
+  // silence in between, and wait for the reply to it.
+  const lines = [caller8k, ...args.filter((a) => a.endsWith(".wav") && a !== wavArg).map((a) => {
+    const d = decodeWav(readFileSync(a))
+    return resamplePcm16(d.pcm, d.sampleRate, 8000)
+  })]
+  let next = Date.now()
+  const say = async (frame: Int16Array) => {
+    next += 20
+    await new Promise((r) => setTimeout(r, Math.max(0, next - Date.now())))
+    void session.handleMessage(mediaMessage(streamSid, pcm16ToMulaw(frame).toString("base64")))
   }
-  const silence = new Int16Array(160)
-  for (let i = 0; i < 60; i++) {
-    void session.handleMessage(mediaMessage(streamSid, pcm16ToMulaw(silence).toString("base64")))
-  }
-  console.log("→ caller audio fed, waiting for reply…")
-
-  // 5. Wait for the assistant's reply (response #2).
-  const deadline = Date.now() + 60000
-  while (transport.responses.length < 2 && Date.now() < deadline) {
-    await new Promise((r) => setTimeout(r, 200))
+  for (const line of lines) {
+    const had = transport.responses.length
+    for (let off = 0; off < line.length; off += 160) await say(frame160(line, off))
+    // 5. Wait for the reply, on a line that stays open.
+    const deadline = Date.now() + 30000
+    while (transport.responses.length === had && Date.now() < deadline) await say(new Int16Array(160))
+    for (let i = 0; i < 25; i++) await say(new Int16Array(160))
   }
 
   // 6. End the call → finalize (extraction + spam scoring).

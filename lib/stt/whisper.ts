@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process"
+import { execFileSync, spawn } from "node:child_process"
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -8,6 +8,58 @@ import { encodeWav } from "../audio/wav"
 
 // whisper.cpp wants 16 kHz mono PCM WAV.
 const WHISPER_RATE = 16000
+
+/**
+ * Keep the model loaded in a whisper-server of our own. Started once with the
+ * phone app and restarted if it dies. Without it, every call still works through
+ * whisper-cli, only slower; scripts/check-backup.mjs reports that.
+ */
+export function startWhisperServer(): void {
+  const { whisperServer, whisperModel, whisperPort, whisperPortGuard } = config.stt
+  if (!whisperPort) return
+  let stopping = false
+  let child: ReturnType<typeof spawn> | null = null
+  const start = () => {
+    try {
+      if (whisperPortGuard) execFileSync(whisperPortGuard, [whisperPort], { stdio: "pipe", timeout: 10_000 })
+    } catch (err) {
+      console.error(`[stt] port ${whisperPort} refused, using whisper-cli:`, (err as Error).message)
+      return
+    }
+    child = spawn(whisperServer, ["-m", whisperModel, "--host", "127.0.0.1", "--port", whisperPort, "-l", "en", "-nt", "-t", "4"], { stdio: "ignore" })
+    let ended = false
+    const again = (why: string) => {
+      if (ended || stopping) return
+      ended = true
+      console.error(`[stt] whisper-server stopped (${why}), starting it again in 10 s`)
+      setTimeout(start, 10_000).unref()
+    }
+    child.on("error", (err) => again(err.message))
+    child.on("exit", (code, sig) => again(String(code ?? sig)))
+  }
+  const stop = () => {
+    stopping = true
+    child?.kill()
+  }
+  process.once("exit", stop)
+  for (const sig of ["SIGTERM", "SIGINT"] as const) process.once(sig, () => process.exit(0))
+  start()
+}
+
+async function askServer(wav: Buffer, signal?: AbortSignal): Promise<string> {
+  const form = new FormData()
+  form.set("file", new Blob([new Uint8Array(wav)], { type: "audio/wav" }), "in.wav")
+  form.set("response_format", "text")
+  form.set("temperature", "0")
+  const limit = AbortSignal.timeout(4000)
+  const res = await fetch(`http://127.0.0.1:${config.stt.whisperPort}/inference`, {
+    method: "POST",
+    body: form,
+    signal: signal ? AbortSignal.any([signal, limit]) : limit,
+  })
+  if (!res.ok) throw new Error(`whisper-server ${res.status}`)
+  return cleanTranscript(await res.text())
+}
 
 let preparePromise: Promise<void> | null = null
 
@@ -28,13 +80,22 @@ export function prepareWhisper(): Promise<void> {
   return preparePromise
 }
 
-export async function transcribeWhisper(pcm: Int16Array, sampleRate: number): Promise<string> {
+export async function transcribeWhisper(pcm: Int16Array, sampleRate: number, signal?: AbortSignal): Promise<string> {
   // A live utterance can arrive before the async Twilio start handler finishes.
   // In that case, do not contend with the warm-up for CPU and model file I/O.
   if (preparePromise) await preparePromise
 
   const resampled = resamplePcm16(pcm, sampleRate, WHISPER_RATE)
   const wav = encodeWav(resampled, WHISPER_RATE)
+
+  if (config.stt.whisperPort) {
+    try {
+      return await askServer(wav, signal)
+    } catch (err) {
+      if (signal?.aborted) throw err
+      console.error("[stt] whisper-server failed, using whisper-cli:", (err as Error).message)
+    }
+  }
 
   const dir = await mkdtemp(join(tmpdir(), "hapv-stt-"))
   const wavPath = join(dir, "in.wav")

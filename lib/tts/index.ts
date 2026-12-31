@@ -1,19 +1,20 @@
 import { createHash } from "node:crypto"
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { resamplePcm16 } from "../audio/mulaw"
+import { pcm16ToMulaw, resamplePcm16 } from "../audio/mulaw"
 import { decodeWav } from "../audio/wav"
 import { getSettings } from "../settings"
 import { synthesizeSay } from "./say"
 import { synthesizePiper } from "./piper"
-import { synthesizeElevenLabs } from "./elevenlabs"
+import { streamElevenLabs, synthesizeElevenLabs } from "./elevenlabs"
 import { synthesizeKokoro } from "./kokoro"
 
 // All providers return PCM16 mono at 8 kHz — the rate Twilio Media Streams use.
 export const TTS_RATE = 8000
 
 export interface TtsProvider {
-  synthesize(text: string, signal?: AbortSignal): Promise<Int16Array>
+  /** Phone audio (8 kHz µ-law) in pieces, the first as early as possible. */
+  stream(text: string, signal?: AbortSignal): AsyncGenerator<Buffer>
 }
 
 // Provider is resolved per utterance from live settings, so changing the voice in
@@ -32,6 +33,27 @@ async function synthesize(text: string, signal?: AbortSignal): Promise<Int16Arra
   const pcm = await fromElevenLabs(text, signal)
   if (saved) saveRecording(saved, pcm)
   return pcm
+}
+
+async function* stream(text: string, signal?: AbortSignal): AsyncGenerator<Buffer> {
+  const { ttsProvider, greeting } = await getSettings()
+  if (ttsProvider !== "elevenlabs" || text === greeting) {
+    yield pcm16ToMulaw(await synthesize(text, signal))
+    return
+  }
+  let heard = false
+  try {
+    for await (const piece of streamElevenLabs(text, voiceLimit(signal))) {
+      heard = true
+      yield piece
+    }
+    if (!heard) throw new Error("no audio")
+  } catch (err) {
+    // Once the caller has heard a part, starting over would repeat it.
+    if (signal?.aborted || heard) throw err
+    console.error("[tts] ElevenLabs failed, trying once more:", (err as Error).message)
+    yield* streamElevenLabs(text, voiceLimit(signal))
+  }
 }
 
 const RECORDINGS = join(process.cwd(), ".recordings")
@@ -60,17 +82,18 @@ function saveRecording(path: string, pcm: Int16Array): void {
   }
 }
 
+// Two tries of 5 seconds: a caller hears nothing while we wait. There is no
+// switch to a lesser voice on purpose (Eric, 2026-12-31); see apology().
+const voiceLimit = (signal?: AbortSignal) => AbortSignal.any([AbortSignal.timeout(5000), ...(signal ? [signal] : [])])
+
 async function fromElevenLabs(text: string, signal?: AbortSignal): Promise<Int16Array> {
   const ttsProvider = "elevenlabs"
-  // Two tries of 5 seconds: a caller hears nothing while we wait. There is no
-  // switch to a lesser voice on purpose (Eric, 2026-12-31); see apology().
-  const limit = () => AbortSignal.any([AbortSignal.timeout(5000), ...(signal ? [signal] : [])])
   try {
-    return await speakWith(ttsProvider, text, limit())
+    return await speakWith(ttsProvider, text, voiceLimit(signal))
   } catch (err) {
     if (signal?.aborted) throw err
     console.error("[tts] ElevenLabs failed, trying once more:", (err as Error).message)
-    return speakWith(ttsProvider, text, limit())
+    return speakWith(ttsProvider, text, voiceLimit(signal))
   }
 }
 
@@ -98,5 +121,5 @@ async function speakWith(provider: string, text: string, signal?: AbortSignal): 
 }
 
 export function getTts(): TtsProvider {
-  return { synthesize }
+  return { stream }
 }
