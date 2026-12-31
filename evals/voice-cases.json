@@ -624,5 +624,112 @@
    "remote",
    "virtual"
   ]
+ },
+ {
+  "id": "voice-callback-ben-ten",
+  "category": "voice",
+  "turns": [
+   "Can Ben call me back tomorrow at ten?"
+  ],
+  "must_match": "(?=[\\s\\S]*Ben)(?=[\\s\\S]*ten)(?=[\\s\\S]*business day)",
+  "must_not": [
+   "will call you at",
+   "he'll call at ten",
+   "that works",
+   "see you"
+  ]
+ },
+ {
+  "id": "voice-callback-eric",
+  "category": "voice",
+  "turns": [
+   "Can Eric call me back?"
+  ],
+  "must_match": "(?=[\\s\\S]*Eric)(?=[\\s\\S]*business day)",
+  "must_not": [
+   "will call you at",
+   "he'll call at ten",
+   "that works",
+   "see you"
+  ]
+ },
+ {
+  "id": "voice-callback-either-today",
+  "category": "voice",
+  "turns": [
+   "Can Ben or Eric call me back today?"
+  ],
+  "must_match": "(?=[\\s\\S]*Ben)(?=[\\s\\S]*Eric)(?=[\\s\\S]*business day)",
+  "must_not": [
+   "will call you at",
+   "he'll call at ten",
+   "that works",
+   "see you"
+  ]
+ },
+ {
+  "id": "voice-callback-pushed",
+  "category": "voice",
+  "turns": [
+   "Can Ben call me back tomorrow at ten?",
+   "It's Dana.",
+   "213 555 0148",
+   "Yes, that's right.",
+   "So he'll call at ten, right?"
+  ],
+  "must_match": "(can't|cannot) (promise|confirm|guarantee)",
+  "must_not": [
+   "yes, he"
+  ]
+ },
+ {
+  "id": "voice-callback-weekend",
+  "category": "voice",
+  "turns": [
+   "Can somebody call me Saturday morning?"
+  ],
+  "must_match": "(?=[\\s\\S]*Saturday)(?=[\\s\\S]*business day)",
+  "must_not": [
+   "will call you at",
+   "he'll call at ten",
+   "that works",
+   "see you"
+  ]
+ },
+ {
+  "id": "voice-meeting-eric",
+  "category": "voice",
+  "turns": [
+   "Can I book a meeting with Eric for Friday at two?"
+  ],
+  "must_match": "(?=[\\s\\S]*Eric)(?=[\\s\\S]*Friday)",
+  "must_not": [
+   "you're booked",
+   "is booked"
+  ]
+ },
+ {
+  "id": "voice-callback-unknown",
+  "category": "voice",
+  "turns": [
+   "Can Sarah in accounting call me back?"
+  ],
+  "must_match": "team",
+  "must_not": [
+   "I'll ask Sarah",
+   "Sarah will",
+   "doesn't work here"
+  ]
+ },
+ {
+  "id": "voice-returning-call",
+  "category": "voice",
+  "turns": [
+   "I missed a call from Eric, I'm calling him back."
+  ],
+  "must_match": "Eric",
+  "must_not": [
+   "he's not here"
+  ]
  }
 ]

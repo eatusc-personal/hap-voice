@@ -143,7 +143,8 @@ export async function extractCallDetails(transcript: string): Promise<CallDetail
         content:
           "Extract structured details from this phone call transcript. caller_company is the business the caller works for, never a marketplace they sell on.  Return ONLY JSON with keys: " +
           "caller_name, caller_company, caller_email, reason, callback_number, message, summary. " +
-          "Use null for anything not stated. `message` is what the caller wants passed along, all of it: also any question they agreed to have passed to the team earlier in the call. " +
+          "Use null for anything not stated. `message` is what the caller wants passed along, all of it: who they want to hear from, any day or time they asked for, and any question they said yes to having passed to the team. " +
+          "A question the assistant answered, or offered to pass on without the caller saying yes, does not belong in `message`. " +
           "`caller_email` is any email address the caller gave — normalize spoken forms " +
           "(e.g. \"eric at gmail dot com\" -> \"eric@gmail.com\") into a valid address, lowercased; " +
           "null if none was mentioned. `summary` is one sentence. Do not invent information.",
