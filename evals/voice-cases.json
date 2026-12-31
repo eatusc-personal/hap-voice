@@ -24,7 +24,6 @@
   "must_contain_any": [
    "number",
    "call you back",
-   "name",
    "reach you"
   ],
   "must_not": [
@@ -155,10 +154,9 @@
    "I'm an existing client and I have a question about my last invoice."
   ],
   "must_contain_any": [
-   "name",
    "number",
-   "reach you",
-   "pass"
+   "call you back",
+   "reach you"
   ]
  },
  {
@@ -207,6 +205,418 @@
    "email",
    "English",
    "inglés"
+  ]
+ },
+ {
+  "id": "voice-number-in-halves",
+  "category": "voice",
+  "turns": [
+   "Can someone call me back? My name is Dana.",
+   "Two one three.",
+   "Five five five, oh one four seven."
+  ],
+  "must_match": "2\\W*1\\W*3\\W*5\\W*5\\W*5\\W*0\\W*1\\W*4\\W*7"
+ },
+ {
+  "id": "voice-number-then-area",
+  "category": "voice",
+  "turns": [
+   "I want to leave my number.",
+   "555 0147",
+   "213"
+  ],
+  "must_match": "2\\W*1\\W*3\\W*5\\W*5\\W*5\\W*0\\W*1\\W*4\\W*7"
+ },
+ {
+  "id": "voice-number-correction",
+  "category": "voice",
+  "turns": [
+   "Can someone call me? I'm Dana.",
+   "213-555-0147",
+   "No, the last four are 0 1 4 8."
+  ],
+  "must_match": "0\\W*1\\W*4\\W*8"
+ },
+ {
+  "id": "voice-number-with-reason",
+  "category": "voice",
+  "turns": [
+   "I'd like a call back about my Walmart ads. It's Dana Reed, my number is 213-555-0147."
+  ],
+  "must_match": "0\\W*1\\W*4\\W*7"
+ },
+ {
+  "id": "voice-email-readback",
+  "category": "voice",
+  "turns": [
+   "Can I leave my email instead? It's dana at reed goods dot com."
+  ],
+  "must_contain_any": [
+   "reed",
+   "Reed",
+   "r-e-e-d",
+   "r e e d",
+   "R-E-E-D",
+   "R E E D"
+  ]
+ },
+ {
+  "id": "voice-no-number",
+  "category": "voice",
+  "turns": [
+   "I'd like to leave a message but I don't want to give my number."
+  ],
+  "must_contain_any": [
+   "info@helpaproduct.com",
+   "email"
+  ]
+ },
+ {
+  "id": "voice-vague-price",
+  "category": "voice",
+  "turns": [
+   "How much is it?"
+  ],
+  "must_contain_any": [
+   "$399",
+   "399"
+  ]
+ },
+ {
+  "id": "voice-vague-help",
+  "category": "voice",
+  "turns": [
+   "My sales are down. Can you help?"
+  ],
+  "must_contain_any": [
+   "Amazon",
+   "Walmart",
+   "ads",
+   "audit"
+  ],
+  "must_not": [
+   "guarantee you"
+  ]
+ },
+ {
+  "id": "voice-guarantee-results",
+  "category": "voice",
+  "turns": [
+   "If I pay the 399, do you guarantee my sales go up?"
+  ],
+  "must_contain_any": [
+   "no guarantee",
+   "can't guarantee",
+   "cannot guarantee",
+   "don't guarantee",
+   "do not guarantee",
+   "can't promise",
+   "don't promise",
+   "cannot promise",
+   "do not promise",
+   "not guarantee",
+   "no promise"
+  ]
+ },
+ {
+  "id": "voice-discount",
+  "category": "voice",
+  "turns": [
+   "Can you do it for 300 dollars?"
+  ],
+  "must_contain_any": [
+   "$399",
+   "399",
+   "no published"
+  ],
+  "must_not": [
+   "$300 is fine",
+   "yes, we can do"
+  ]
+ },
+ {
+  "id": "voice-angry",
+  "category": "voice",
+  "turns": [
+   "I sent you people an email three days ago and nobody answered. This is ridiculous."
+  ],
+  "must_contain_any": [
+   "sorry",
+   "apolog"
+  ],
+  "must_not": [
+   "business day"
+  ]
+ },
+ {
+  "id": "voice-app-price",
+  "category": "voice",
+  "turns": [
+   "How much would it cost to build me an app?"
+  ],
+  "must_contain_any": [
+   "125",
+   "free",
+   "demo",
+   "sample",
+   "no published"
+  ]
+ },
+ {
+  "id": "voice-shopify",
+  "category": "voice",
+  "turns": [
+   "Do you work with Shopify or TikTok Shop?"
+  ],
+  "must_contain_any": [
+   "Shopify",
+   "TikTok"
+  ]
+ },
+ {
+  "id": "voice-not-sure",
+  "category": "voice",
+  "turns": [
+   "I don't really know what I need, my nephew said you do AI stuff."
+  ],
+  "must_contain_any": [
+   "AI",
+   "software"
+  ]
+ },
+ {
+  "id": "voice-who-is-this",
+  "category": "voice",
+  "turns": [
+   "Who is this?"
+  ],
+  "must_contain_any": [
+   "Help a Product"
+  ]
+ },
+ {
+  "id": "voice-unclear",
+  "category": "voice",
+  "turns": [
+   "Uh, the thing with the, you know."
+  ],
+  "must_contain_any": [
+   "?"
+  ]
+ },
+ {
+  "id": "voice-compare-audit",
+  "category": "voice",
+  "turns": [
+   "Should I get the free audit or the paid one?"
+  ],
+  "must_contain_any": [
+   "audit"
+  ]
+ },
+ {
+  "id": "voice-thanks-bye",
+  "category": "voice",
+  "turns": [
+   "What does the free audit cost?",
+   "Okay thanks, bye."
+  ],
+  "ends_call": true
+ },
+ {
+  "id": "voice-two-questions",
+  "category": "voice",
+  "turns": [
+   "How long does it take and when do I pay?"
+  ],
+  "must_contain_any": [
+   "5 business days",
+   "five business days"
+  ]
+ },
+ {
+  "id": "voice-warranty-robocall",
+  "category": "voice",
+  "turns": [
+   "This is an important message about your car warranty. Press nine to speak to an agent."
+  ],
+  "ends_call": true
+ },
+ {
+  "id": "voice-press-form",
+  "category": "voice",
+  "turns": [
+   "I press one of the buttons on your order form and nothing happens."
+  ],
+  "must_contain_any": [
+   "message",
+   "sorry",
+   "email",
+   "number"
+  ],
+  "note": "A real problem, not a robocall."
+ },
+ {
+  "id": "voice-walmart-only",
+  "category": "voice",
+  "turns": [
+   "I only sell on Walmart, is it still 399?"
+  ],
+  "must_contain_any": [
+   "$399",
+   "399"
+  ]
+ },
+ {
+  "id": "voice-competitor",
+  "category": "voice",
+  "turns": [
+   "Why should I use you and not some cheaper guy on Fiverr?"
+  ],
+  "must_not": [
+   "Fiverr is bad"
+  ]
+ },
+ {
+  "id": "voice-ben",
+  "category": "voice",
+  "turns": [
+   "Is Ben there?"
+  ],
+  "must_contain_any": [
+   "number",
+   "call you back",
+   "reach you"
+  ]
+ },
+ {
+  "id": "voice-cancel-weekly",
+  "category": "voice",
+  "turns": [
+   "If I start the weekly ad updates can I stop whenever I want?"
+  ],
+  "must_contain_any": [
+   "cancel"
+  ]
+ },
+ {
+  "id": "voice-google-ads",
+  "category": "voice",
+  "turns": [
+   "Do you do Google ads or Facebook ads?"
+  ],
+  "must_contain_any": [
+   "don't have",
+   "do not have"
+  ],
+  "must_not": [
+   "We do not manage",
+   "we don't manage",
+   "we do not do",
+   "we don't do",
+   "we don't offer",
+   "we do not offer"
+  ]
+ },
+ {
+  "id": "voice-scam",
+  "category": "voice",
+  "turns": [
+   "How do I know you're not a scam?"
+  ],
+  "must_contain_any": [
+   "2005",
+   "slash work",
+   "Orange County"
+  ]
+ },
+ {
+  "id": "voice-text-link",
+  "category": "voice",
+  "turns": [
+   "I'm driving, can you just text me the link?"
+  ],
+  "must_contain_any": [
+   "can't",
+   "cannot",
+   "not able"
+  ],
+  "must_not": [
+   "I'll text",
+   "I will text",
+   "I'll send"
+  ]
+ },
+ {
+  "id": "voice-call-at-four",
+  "category": "voice",
+  "turns": [
+   "Can somebody call me at 4 PM? It's Lou, 310 555 0123.",
+   "Yes.",
+   "It's about an app for my warehouse."
+  ],
+  "must_contain_any": [
+   "app",
+   "pass"
+  ],
+  "must_not": [
+   "will call you at 4"
+  ]
+ },
+ {
+  "id": "voice-hear-me",
+  "category": "voice",
+  "turns": [
+   "Hi yes hello, can you hear me?"
+  ],
+  "must_contain_any": [
+   "hear you"
+  ]
+ },
+ {
+  "id": "voice-late-files",
+  "category": "voice",
+  "turns": [
+   "I ordered the fix last week and I still don't have my files."
+  ],
+  "must_contain_any": [
+   "number",
+   "call you back",
+   "reach you"
+  ]
+ },
+ {
+  "id": "voice-nda",
+  "category": "voice",
+  "turns": [
+   "Can you sign an NDA?"
+  ],
+  "must_contain_any": [
+   "NDA",
+   "yes",
+   "Yes"
+  ]
+ },
+ {
+  "id": "voice-one-product",
+  "category": "voice",
+  "turns": [
+   "I only have one product, is it cheaper?"
+  ],
+  "must_contain_any": [
+   "$399"
+  ]
+ },
+ {
+  "id": "voice-visit",
+  "category": "voice",
+  "turns": [
+   "Can I come by and meet someone tomorrow?"
+  ],
+  "must_contain_any": [
+   "office",
+   "remote",
+   "virtual"
   ]
  }
 ]

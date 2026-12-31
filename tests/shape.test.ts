@@ -1,0 +1,83 @@
+import { describe, expect, it } from "vitest"
+import { directReply, shapeReply, spokenDigits } from "../lib/shape"
+
+const chat = (...t: string[]) => t.map((content, i) => ({ role: (t.length - i) % 2 ? "user" : "assistant", content }))
+const ASK = "What is the best phone number to reach you?"
+
+describe("phone numbers", () => {
+  it("hears digits, words and doubles", () => {
+    expect(spokenDigits("It's 2 1 3, 5 5 5, 0 1 4 7.").digits).toBe("2135550147")
+    expect(spokenDigits("(213) 555-0147").digits).toBe("2135550147")
+    expect(spokenDigits("two one three triple five oh one four seven").digits).toBe("2135550147")
+  })
+  it("reads back ten digits, with or without a leading 1", () => {
+    expect(directReply(chat(ASK, "213-555-0147"))).toBe("I have 2 1 3, 5 5 5, 0 1 4 7. Is that right?")
+    expect(directReply(chat(ASK, "+1 213 555 0147"))).toContain("2 1 3, 5 5 5, 0 1 4 7")
+  })
+  it("joins a number given in parts, either way round", () => {
+    const rest = directReply(chat(ASK, "Two one three"))!
+    expect(directReply(chat(ASK, "Two one three", rest, "555 0147"))).toContain("2 1 3, 5 5 5, 0 1 4 7")
+    const area = directReply(chat(ASK, "555 0147"))!
+    expect(area).toContain("area code")
+    expect(directReply(chat(ASK, "555 0147", area, "it's 213"))).toContain("2 1 3, 5 5 5, 0 1 4 7")
+  })
+  it("joins an area code even when the model asked for it in its own words", () => {
+    expect(directReply(chat("May I have your name?", "555 0147", "Could you give me the area code or the missing digits?", "213"))).toContain("2 1 3, 5 5 5, 0 1 4 7")
+  })
+  it("reads a corrected number back again", () => {
+    const read = "I have 2 1 3, 5 5 5, 0 1 4 7. Is that right?"
+    expect(directReply(chat(read, "No, the last four are 0 1 4 8"))).toContain("2 1 3, 5 5 5, 0 1 4 8")
+    expect(directReply(chat(read, "No, the area code is 310"))).toContain("3 1 0, 5 5 5, 0 1 4 7")
+    expect(directReply(chat(read, "No, it's 310 555 0199"))).toContain("3 1 0, 5 5 5, 0 1 9 9")
+    expect(directReply(chat(read, "Yes, and I sell 4500 units a month"))).toBeNull()
+    expect(directReply(chat(read, "Yes"))).toBeNull()
+  })
+  it("leaves amounts and other numbers to the model", () => {
+    expect(directReply(chat(ASK, "I have 500 products"))).toBeNull()
+    expect(directReply(chat("Hello?", "Is it 399 for 5 products?"))).toBeNull()
+    expect(directReply(chat("Hello?", "My order is 1234567890"))).toBeNull()
+  })
+})
+
+describe("robocalls", () => {
+  it("hangs up on a recording, not on a customer", () => {
+    expect(directReply(chat("Hello?", "This is an urgent notice. Press one for English."))).toBe("Goodbye. [END]")
+    expect(directReply(chat("Hello?", "I press one of the buttons on your form and nothing happens"))).toBeNull()
+    expect(directReply(chat("Hello?", "I sell car warranty stickers on Amazon"))).toBeNull()
+  })
+})
+
+describe("shapeReply", () => {
+  it("drops a needless offer and keeps a needed one", () => {
+    expect(shapeReply("The one-time fix costs $399 for five products. Would you like more details?", chat("Hello?", "How much is it?"))).toBe("The one-time fix costs $399 for five products.")
+    const no = "I don't have that information. Would you like me to pass it to the team?"
+    expect(shapeReply(no, chat("Hello?", "What is your tax ID?"))).toBe(no)
+  })
+  it("keeps the next step for an upset caller, and the question after a hello", () => {
+    const sorry = "I'm sorry about that. I can take your name and number so the team can call you."
+    expect(shapeReply(sorry, chat("Hello?", "Nobody answered my email!"))).toBe(sorry)
+    expect(shapeReply("Yes, I can hear you. How can I help you?", chat("Hello?", "Can you hear me?"))).toContain("How can I help")
+  })
+  it("makes one offer, not two", () => {
+    expect(shapeReply("I don't have that information. I can pass your question to the team if you'd like. Would you like me to do that?", chat("Hello?", "Are you going public?")))
+      .toBe("I don't have that information. I can pass your question to the team if you'd like.")
+    expect(shapeReply("We are based in Orange County, California, and work remotely. I can take a message if you want to reach the team.", chat("Hello?", "Where are you?"))).toBe("We are based in Orange County, California, and work remotely.")
+  })
+  it("makes web addresses, numbers and lists speakable", () => {
+    const h = chat("Hello?", "Where?")
+    expect(shapeReply("Go to https://www.helpaproduct.com/amazon-listing-ads-fix.", h)).toBe("Go to helpaproduct.com slash amazon listing ads fix.")
+    expect(shapeReply("It is at helpaproduct.com slash ai dash software.", h)).toBe("It is at helpaproduct.com slash ai dash software.")
+    expect(shapeReply("Go to helpaproduct.com slash amazon dash listing dash ads dash fix.", h)).toBe("Go to helpaproduct.com slash amazon listing ads fix.")
+    expect(shapeReply("Call 213-410-2118. Email info@helpaproduct.com.", h)).toBe("Call 2 1 3, 4 1 0, 2 1 1 8. Email info@helpaproduct.com.")
+  })
+  it("keeps long answers to 50 words and whole sentences", () => {
+    const s = "This is a sentence of exactly eight words."
+    const out = shapeReply(Array(12).fill(s).join(" "), chat("Hello?", "Tell me"))
+    expect(out.split(" ").length).toBeLessThanOrEqual(50)
+    expect(out.endsWith("words.")).toBe(true)
+  })
+  it("hangs up only after a goodbye", () => {
+    expect(shapeReply("We are in California. [END]", chat("Hello?", "Where are you?"))).toBe("We are in California.")
+    expect(shapeReply("Goodbye.", chat("Hello?", "That's all, bye."))).toBe("Goodbye. [END]")
+  })
+})
