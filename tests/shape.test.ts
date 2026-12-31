@@ -123,6 +123,14 @@ describe("reviewed cases", () => {
     expect(shapeReply(said, h("After three would be best."))).toBe(said)
     expect(directReply(h("We need a phone system that says press one for sales, press two for support."))).toBeNull()
   })
+  it("handles the last reviewed cases", () => {
+    const again = directReply(chat(ASK, "213-555-0"))!
+    expect(directReply(chat(ASK, "213-555-0", again, "248."))).toBe(again)
+    const how = "We offer a free audit for Amazon and Walmart ads. If you want to apply, just go to helpaproduct.com slash free audit."
+    expect(shapeReply(how, h("How do I apply for the free audit?"))).toContain("slash free dash audit")
+    const hyphens = "Go to helpaproduct.com slash amazon listing ads fix, with hyphens between the words."
+    expect(shapeReply(hyphens, h("Where?"))).toBe(hyphens)
+  })
   it("does not mix in other numbers", () => {
     expect(directReply(chat("Hello?", "We sell 310 products.", "What is your phone number?", "555-0147"))).toContain("area code")
     expect(directReply(h("My order number is 2345678901."))).toBeNull()

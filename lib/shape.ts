@@ -72,9 +72,9 @@ function phoneReply(said: string, asked: string, before: string): string | null 
 
   const had = digitRuns(before).runs
   if (d.length === 7 && asked === REST && had.length === 1 && had[0].length === 3) return readBack(had[0] + d)
-  if (d.length === 3 && /area code/i.test(asked) && had.length === 1 && had[0].length === 7) return readBack(d + had[0])
+  if (d.length === 3 && asked !== AGAIN && /area code/i.test(asked) && had.length === 1 && had[0].length === 7) return readBack(d + had[0])
   if (!wanted && d.length !== 7) return null
-  if (d.length === 3) return REST
+  if (d.length === 3) return asked === AGAIN ? AGAIN : REST
   // "213 555 0": a pause inside the number, not a missing area code.
   if (d.length === 7) return areaCode || /\d{3}\D+\d{3}\D+\d\b/.test(said) ? AGAIN : AREA
   return d.length > 3 && d.length < 10 ? AGAIN : null
@@ -91,7 +91,7 @@ export function directReply(history: Turn[]): string | null {
 
 // ─── Tidying a model's reply ────────────────────────────────────────────────
 
-const OFFER = /^((would you like|do you want) (me to|us to|to (leave|know|hear|order|take)|more|any)\b|is there (something|anything) (specific|else)|can i help you with anything|let me know|may i take|can i take|i can (also )?(take|pass)\b.{0,60}\bif you|how (can|may) i (help|assist)|if you('d| would)? (want|like)\b.{0,12}\b(i can|just|let))/i
+const OFFER = /^((would you like|do you want) (me to|us to|to (leave|know|hear|order|take)|more|any)\b|is there (something|anything) (specific|else)|can i help you with anything|let me know|may i take|can i take|i can (also )?(take|pass)\b.{0,60}\bif you|how (can|may) i (help|assist)|if you('d| would)? (want|like)\b.{0,12}\bi can)/i
 // An offer is right when we could not answer, or the caller wants something done.
 const NEEDS_OFFER = /sorry|don't have|do not have|not published|no published|can't|cannot|nobody|unable|order form|pass (your|this|that|the|it)|message|team (will|can)/i
 const WANTS_ACTION = /message|call me|call back|person|human|someone|speak|talk to|order|buy|hire|sign up|get started|interested|existing client|my (invoice|account|project)/i
@@ -112,7 +112,7 @@ function sayPages(text: string): string {
   for (const page of PAGES) t = t.replace(new RegExp(`\\bslash ${page.replaceAll("-", "(?: dash |-| )")}\\b`, "gi"), `slash ${page}`)
   t = t.replace(/\bslash ([a-z0-9]+(?: dash [a-z0-9]+)+)/gi, (_, slug: string) => "slash " + slug.replaceAll(/ dash /gi, "-"))
   const long = [...t.matchAll(/\bslash ([a-z0-9]+(?:-[a-z0-9]+){2,})/gi)].at(-1)
-  if (long && !/dash(es)? (in )?between/i.test(t)) {
+  if (long && !/(dash|dashes|hyphens?) (in )?between/i.test(t)) {
     const end = long.index + long[0].length
     t = t.slice(0, end) + DASHES + t.slice(end)
   }
