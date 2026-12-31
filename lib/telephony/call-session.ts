@@ -9,7 +9,7 @@ import {
   extractCallDetails,
   scoreSpam,
 } from "../llm/openrouter"
-import { alertNewMessages } from "../alert"
+import { sendAlerts } from "../alert"
 import { config } from "../config"
 import { getSettings } from "../settings"
 import {
@@ -47,6 +47,7 @@ export class CallSession {
   private assistantSpeaking = false
   private currentMark = ""
   private hangUpAfter: string | null = null
+  private llmFailures = 0
   private turnBusy = false
   private pendingUtterances: Int16Array[] = []
   private finalized = false
@@ -204,11 +205,15 @@ export class CallSession {
       const llmStarted = Date.now()
       try {
         reply = await generateReply(this.history, {}, abort.signal)
+        this.llmFailures = 0
       } catch (err) {
         // A barge-in aborts the request — that's expected, not an error, and the
         // guard below drops the turn without logging a spurious failure.
         if (abort.signal.aborted) return
         this.log("LLM error:", (err as Error).message)
+        // Twice in a row is an outage, not a blip. Don't make the caller repeat
+        // themselves forever: play the recording, which says how to reach us.
+        if (++this.llmFailures >= 2) return this.playApology()
         reply = "Sorry, I'm having trouble hearing you. Could you say that again?"
       }
       // Caller interrupted while we were generating — abandon this reply so it
@@ -250,9 +255,7 @@ export class CallSession {
     } catch (err) {
       if (signal?.aborted) return false
       this.log("TTS error, playing the recorded apology:", (err as Error).message)
-      if (record) await this.recordTurn("assistant", APOLOGY_TEXT)
-      this.sendAudio(apology())
-      this.hangUpAfter = this.currentMark
+      await this.playApology()
       return false
     }
     // Caller barged in while we were synthesizing — don't send stale audio.
@@ -261,6 +264,13 @@ export class CallSession {
     if (record) await this.recordTurn("assistant", text)
     this.sendAudio(pcm)
     return true
+  }
+
+  /** The recording for an outage, then hang up. */
+  private async playApology(): Promise<void> {
+    await this.recordTurn("assistant", APOLOGY_TEXT)
+    this.sendAudio(apology())
+    this.hangUpAfter = this.currentMark
   }
 
   private sendAudio(pcm8k: Int16Array) {
@@ -329,6 +339,6 @@ export class CallSession {
 
     await updateCall(this.callId, patch)
     this.log("finalized")
-    await alertNewMessages().catch((err) => this.log("alert error:", (err as Error).message))
+    await sendAlerts().catch((err) => this.log("alert error:", (err as Error).message))
   }
 }

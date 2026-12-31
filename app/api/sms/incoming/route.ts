@@ -1,3 +1,4 @@
+import { sendAlerts } from "@/lib/alert"
 import { NextResponse } from "next/server"
 import { insertMessage } from "@/lib/db"
 import { detectVerificationCode } from "@/lib/verification-code"
@@ -50,6 +51,9 @@ export async function POST(request: Request) {
     mediaUrls: mediaUrls.length ? mediaUrls : null,
     detectedCode: detectVerificationCode(body),
   })
+
+  // Not awaited, so the sender's carrier gets its answer. A failure is retried.
+  void sendAlerts().catch((err) => console.error("[alert] error:", (err as Error).message))
 
   return twiml()
 }

@@ -48,6 +48,8 @@ ALTER TABLE calls ADD COLUMN IF NOT EXISTS disconnection_reason TEXT;
 ALTER TABLE calls ADD COLUMN IF NOT EXISTS recording_url TEXT;
 -- When a person was told about the message this caller left.
 ALTER TABLE calls ADD COLUMN IF NOT EXISTS alerted_at TIMESTAMPTZ;
+-- When the team inbox was emailed about the call.
+ALTER TABLE calls ADD COLUMN IF NOT EXISTS emailed_at TIMESTAMPTZ;
 
 -- Unique per Retell call so retried webhooks upsert instead of duplicating.
 CREATE UNIQUE INDEX IF NOT EXISTS calls_retell_call_id_key
@@ -87,6 +89,7 @@ CREATE TABLE IF NOT EXISTS messages (
   created_at         TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+ALTER TABLE messages ADD COLUMN IF NOT EXISTS emailed_at TIMESTAMPTZ;
 CREATE INDEX IF NOT EXISTS messages_from_idx ON messages (from_number);
 CREATE INDEX IF NOT EXISTS messages_received_idx ON messages (received_at DESC);
 

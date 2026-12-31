@@ -7,6 +7,7 @@ import { execFile } from "node:child_process"
 import { promisify } from "node:util"
 import { config } from "./config"
 import { query, type Call } from "./db"
+import { emailNewCalls, emailNewTexts } from "./email"
 
 const run = promisify(execFile)
 
@@ -25,8 +26,13 @@ export function alertText(call: Call): { subject: string; body: string } {
   }
 }
 
-/** Sends every message not sent yet. Returns how many could not be delivered. */
-export async function alertNewMessages(): Promise<number> {
+/** Sends everything not sent yet. Returns how many could not be delivered. */
+export async function sendAlerts(): Promise<number> {
+  const failed = await Promise.all([alertNewMessages(), emailNewCalls(), emailNewTexts()])
+  return failed.reduce((a, b) => a + b, 0)
+}
+
+async function alertNewMessages(): Promise<number> {
   const [command, ...args] = config.callAlertCommand.split(" ").filter(Boolean)
   if (!command) return 0
   // Claimed in one statement, so two events for one call can't both send it.

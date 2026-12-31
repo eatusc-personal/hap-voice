@@ -23,6 +23,8 @@ problem() { echo "PROBLEM: $1"; BAD=1; }
 OUT=$(npx tsx scripts/check-calls.ts --recover --quiet 2>&1) || problem "phone calls are missing from the dashboard. $(echo "$OUT" | tail -2)"
 OUT=$(npx tsx scripts/send-alerts.ts 2>&1) || problem "$(echo "$OUT" | tail -1)"
 
+OUT=$(node scripts/check-backup.mjs 2>&1) || problem "if Retell refuses a call, our own setup can't answer it: $(echo "$OUT" | tail -1)"
+
 if ! OUT=$(node scripts/build-knowledge.mjs .knowledge-next.md 2>&1); then
   problem "could not read the website's facts. $(echo "$OUT" | grep Error | head -1)"
   exit 1
@@ -36,7 +38,9 @@ if [ "$NOW" = "$(cat $STATE/failed 2>/dev/null)" ]; then
 fi
 
 echo "phone agent: something changed, testing"
-if ! SITE_FACTS_FILE=.knowledge-next.md node scripts/test-agent.mjs --local openai/gpt-4.1 --retry --out $STATE/answers.md > $STATE/test.txt 2>&1; then
+# The website's questions on a small model: about 10 cents. It shares a key with
+# the live backup, so the full test (about $1.50) is for people to run by hand.
+if ! SITE_FACTS_FILE=.knowledge-next.md node scripts/test-agent.mjs --local google/gemini-2.5-flash-lite --site-only --retry --out $STATE/answers.md > $STATE/test.txt 2>&1; then
   # A run that broke (network, credit) is tried again next time; a failed case is not.
   WHY=$(grep -E '^FAIL' $STATE/test.txt | head -4)
   if [ -n "$WHY" ] && ! grep -q '^ERROR' $STATE/test.txt; then
