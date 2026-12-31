@@ -7,7 +7,8 @@ import {
   updateCall,
   type Call,
 } from "@/lib/db"
-import { verifyRetellSignature } from "@/lib/retell"
+import { alertNewMessages } from "@/lib/alert"
+import { fetchOwnCall, verifyRetellSignature } from "@/lib/retell"
 import { getSettings } from "@/lib/settings"
 
 export const runtime = "nodejs"
@@ -25,17 +26,23 @@ const FAILURE_REASON = /^(error|dial_failed|dial_busy|dial_no_answer|concurrency
 
 export async function POST(request: Request) {
   const raw = await request.text()
-  if (!verifyRetellSignature(raw, request.headers.get("x-retell-signature"))) {
-    // Every call from 2026-07-14 to 2026-12-31 was lost here without a trace.
-    console.error("[retell events] REJECTED: signature does not match. In Retell, set this app's API key as the webhook key.")
-    return new NextResponse("Invalid Retell signature", { status: 401 })
-  }
-
   let payload: any
   try {
     payload = JSON.parse(raw)
   } catch {
     return new NextResponse("Bad request", { status: 400 })
+  }
+
+  if (!verifyRetellSignature(raw, request.headers.get("x-retell-signature"))) {
+    // Every call from 2026-07-14 to 2026-12-31 was lost here: Retell signs with
+    // the key marked "webhook key", which was not ours. So check with Retell.
+    const own = await fetchOwnCall(payload?.call?.call_id)
+    if (!own) {
+      console.error("[retell events] REJECTED: bad signature, and Retell does not confirm the call")
+      return new NextResponse("Invalid Retell signature", { status: 401 })
+    }
+    const over = own.call_status === "ended" || own.call_status === "error"
+    payload = { event: !over ? "call_started" : own.call_analysis ? "call_analyzed" : "call_ended", call: own }
   }
 
   const event = typeof payload?.event === "string" ? payload.event : ""
@@ -95,6 +102,10 @@ export async function POST(request: Request) {
 
   await updateCall(record.id, patch)
   console.log(`[retell events] ${event} → call ${record.id}`)
+  // Not awaited: Retell gives up after 10 seconds. What fails here is retried.
+  if (event === "call_analyzed") {
+    void alertNewMessages().catch((err) => console.error("[alert] error:", (err as Error).message))
+  }
   return NextResponse.json({ ok: true })
 }
 

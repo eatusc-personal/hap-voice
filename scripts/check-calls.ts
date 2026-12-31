@@ -31,7 +31,9 @@ async function main() {
   const { items } = await retell("POST", "/v3/list-calls", { limit: 20, sort_order: "descending" })
   const ended = items.filter((c: any) => c.call_status === "ended" || c.call_status === "error")
   let missing = 0
+  const quiet = process.argv.includes("--quiet")
   for (const item of ended) {
+    if (quiet && (await saved(item))) continue
     const call = await retell("GET", `/v2/get-call/${item.call_id}`)
     const when = new Date(call.start_timestamp).toLocaleString("en-US", { timeZone: "America/Los_Angeles" })
     const log = call.public_log_url ? await fetch(call.public_log_url).then((r) => r.text()).catch(() => "") : ""
@@ -49,7 +51,7 @@ async function main() {
       if (row) { console.log(`RECOVERED  ${when}`); continue }
     }
     if (!row) missing++
-    console.log(`${row ? "saved     " : "MISSING   "} ${when}${refused ? "  (Retell's signature was refused)" : ""}`)
+    console.log(`${row ? "saved     " : "MISSING   "} ${when}${refused ? "  (Retell's signature did not match)" : ""}`)
   }
   console.log(missing ? `${missing} of ${ended.length} calls are missing from the dashboard.` : `All ${ended.length} calls are in the dashboard.`)
   await pool.end()

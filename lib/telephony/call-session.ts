@@ -9,6 +9,7 @@ import {
   extractCallDetails,
   scoreSpam,
 } from "../llm/openrouter"
+import { alertNewMessages } from "../alert"
 import { config } from "../config"
 import { getSettings } from "../settings"
 import {
@@ -328,5 +329,6 @@ export class CallSession {
 
     await updateCall(this.callId, patch)
     this.log("finalized")
+    await alertNewMessages().catch((err) => this.log("alert error:", (err as Error).message))
   }
 }

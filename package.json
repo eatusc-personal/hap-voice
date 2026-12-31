@@ -13,6 +13,7 @@
     "agent:publish": "node scripts/build-knowledge.mjs && tsx scripts/publish-agent.ts",
     "agent:test-copy": "tsx scripts/sync-test-agent.ts",
     "test:agent": "node scripts/test-agent.mjs",
+    "sync": "bin/sync-agent.sh",
     "check:calls": "tsx scripts/check-calls.ts",
     "test:retell": "tsx scripts/test-retell.ts",
     "test": "vitest run",

@@ -23,4 +23,5 @@ function read(name: string): string {
 }
 
 export const getPhoneRules = () => read("knowledge.md")
-export const getSiteFacts = () => read("knowledge-site.md")
+// SITE_FACTS_FILE lets a sync test new facts before callers hear them.
+export const getSiteFacts = () => read(process.env.SITE_FACTS_FILE || "knowledge-site.md")

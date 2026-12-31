@@ -28,6 +28,9 @@ export const config = {
     skipValidation: skipValidation("TWILIO_SKIP_VALIDATION"),
   },
 
+  // Run with a subject and a body when a caller leaves a message. See lib/alert.ts.
+  callAlertCommand: env("CALL_ALERT_COMMAND"),
+
   retell: {
     apiKey: env("RETELL_API_KEY"),
     agentId: env("RETELL_AGENT_ID"),

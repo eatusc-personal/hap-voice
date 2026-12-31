@@ -64,6 +64,16 @@ async function retellApi(method: string, path: string, body?: unknown): Promise<
   return res.json().catch(() => null)
 }
 
+// Proof of a call that does not depend on the webhook signature: ask Retell.
+// Only for a call we registered ourselves, so a stranger can't make us look
+// things up. Everything used comes from Retell's answer, not from the request.
+export async function fetchOwnCall(retellCallId: unknown): Promise<any | null> {
+  if (typeof retellCallId !== "string" || !/^call_[a-z0-9]{10,60}$/i.test(retellCallId)) return null
+  if (!config.retell.apiKey || !(await queryOne(`SELECT 1 FROM calls WHERE retell_call_id = $1`, [retellCallId]))) return null
+  const call = await retellApi("GET", `/v2/get-call/${retellCallId}`).catch(() => null)
+  return call?.call_id === retellCallId && call.agent_id === (await getRetellAgentId()) ? call : null
+}
+
 // ─── Agent provisioning ──────────────────────────────────────────────────────
 
 // The post-call extraction fields, mirroring what the local pipeline's

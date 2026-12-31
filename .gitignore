@@ -31,4 +31,6 @@ kokoro/samples
 
 # Built from the private website repo by `npm run knowledge`
 knowledge-site.md
+.knowledge-next.md
+.sync-state
 models

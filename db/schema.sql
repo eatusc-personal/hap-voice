@@ -46,6 +46,8 @@ ALTER TABLE calls ADD COLUMN IF NOT EXISTS voice_provider TEXT NOT NULL DEFAULT 
 ALTER TABLE calls ADD COLUMN IF NOT EXISTS retell_call_id TEXT;
 ALTER TABLE calls ADD COLUMN IF NOT EXISTS disconnection_reason TEXT;
 ALTER TABLE calls ADD COLUMN IF NOT EXISTS recording_url TEXT;
+-- When a person was told about the message this caller left.
+ALTER TABLE calls ADD COLUMN IF NOT EXISTS alerted_at TIMESTAMPTZ;
 
 -- Unique per Retell call so retried webhooks upsert instead of duplicating.
 CREATE UNIQUE INDEX IF NOT EXISTS calls_retell_call_id_key

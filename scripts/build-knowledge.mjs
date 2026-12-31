@@ -23,5 +23,6 @@ const parts = FILES.map((f) => {
 })
 const text = parts.join("\n\n")
 if (!text.includes("$399") || text.length < 15000) throw new Error("the facts look incomplete; not writing them")
-writeFileSync(join(root, "knowledge-site.md"), text + "\n")
-console.log(`knowledge-site.md: ${FILES.length} files, ${text.length} characters, website commit ${git("rev-parse", "--short", "origin/main").trim()}`)
+const file = process.argv[2] || "knowledge-site.md"
+writeFileSync(join(root, file), text + "\n")
+console.log(`${file}: ${FILES.length} files, ${text.length} characters, website commit ${git("rev-parse", "--short", "origin/main").trim()}`)

@@ -1,0 +1,48 @@
+#!/bin/zsh
+# Keeps the phone agent true. Run on a timer (hap-kb's bin/run-reindex.sh does).
+#
+#   1. Copies any call that did not reach the dashboard, and sends any caller
+#      message that nobody was told about yet.
+#   2. When the website's facts or the phone rules changed: tests them first,
+#      without a call, then publishes. A failed test publishes nothing, and
+#      callers keep hearing the old facts.
+#
+# Exit 0 = all good. Otherwise every problem is on a line starting "PROBLEM:",
+# and the caller of this script must tell a person.
+cd "$(dirname "$0")/.." || exit 1
+export PATH="/opt/homebrew/bin:$PATH"
+STATE=.sync-state; mkdir -p $STATE
+BAD=0
+problem() { echo "PROBLEM: $1"; BAD=1; }
+
+OUT=$(npx tsx scripts/check-calls.ts --recover --quiet 2>&1) || problem "phone calls are missing from the dashboard. $(echo "$OUT" | tail -2)"
+OUT=$(npx tsx scripts/send-alerts.ts 2>&1) || problem "$(echo "$OUT" | tail -1)"
+
+if ! OUT=$(node scripts/build-knowledge.mjs .knowledge-next.md 2>&1); then
+  problem "could not read the website's facts. $(echo "$OUT" | grep Error | head -1)"
+  exit 1
+fi
+NOW=$(cat .knowledge-next.md knowledge.md lib/llm/openrouter.ts lib/retell.ts | shasum | cut -c1-16)
+[ "$NOW" = "$(cat $STATE/published 2>/dev/null)" ] && { echo "phone agent: up to date"; exit $BAD; }
+# The same facts already failed: say so again, but don't pay for the test again.
+if [ "$NOW" = "$(cat $STATE/failed 2>/dev/null)" ]; then
+  problem "new facts are still NOT on the phone line. $(cat $STATE/failed-why)"
+  exit 1
+fi
+
+echo "phone agent: something changed, testing"
+if ! SITE_FACTS_FILE=.knowledge-next.md node scripts/test-agent.mjs --local openai/gpt-4.1 --retry --out $STATE/answers.md > $STATE/test.txt 2>&1; then
+  # A run that broke (network, credit) is tried again next time; a failed case is not.
+  WHY=$(grep -E '^FAIL' $STATE/test.txt | head -4)
+  if [ -n "$WHY" ] && ! grep -q '^ERROR' $STATE/test.txt; then
+    echo "$WHY" > $STATE/failed-why; echo "$NOW" > $STATE/failed
+  fi
+  problem "new facts NOT put on the phone line, the test failed. ${WHY:-$(grep -vE '^(PASS|REVIEW)' $STATE/test.txt | tail -3)}"
+  exit 1
+fi
+tail -4 $STATE/test.txt | head -2
+mv .knowledge-next.md knowledge-site.md
+OUT=$(npx tsx scripts/publish-agent.ts 2>&1) || { problem "the test passed but publishing failed. $(echo "$OUT" | tail -1)"; exit 1; }
+echo "$NOW" > $STATE/published
+echo "$OUT"
+exit $BAD
