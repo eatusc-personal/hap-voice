@@ -2,7 +2,6 @@ import { createHash } from "node:crypto"
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { resamplePcm16 } from "../audio/mulaw"
-import { allAnswers } from "../answers"
 import { decodeWav } from "../audio/wav"
 import { getSettings } from "../settings"
 import { synthesizeSay } from "./say"
@@ -25,10 +24,9 @@ async function synthesize(text: string, signal?: AbortSignal): Promise<Int16Arra
   const settings = await getSettings()
   const { ttsProvider } = settings
   if (ttsProvider !== "elevenlabs") return speakWith(ttsProvider, text, signal)
-  // The greeting and the approved answers are the same words on every call: keep
-  // the recording, so they start at once and are paid for once. Nothing a
-  // caller said is ever kept.
-  const saved = text === settings.greeting || Object.values(allAnswers()).some((a) => a.say === text) ? recordingPath(text, settings) : null
+  // The greeting is the same words on every call: keep the recording, so it
+  // starts at once and is paid for once. No other reply is ever kept.
+  const saved = text === settings.greeting ? recordingPath(text, settings) : null
   const hit = saved && readRecording(saved)
   if (hit) return hit
   const pcm = await fromElevenLabs(text, signal)

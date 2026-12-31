@@ -23,14 +23,13 @@ problem() { echo "PROBLEM: $1"; BAD=1; }
 OUT=$(npx tsx scripts/check-calls.ts --recover --quiet 2>&1) || problem "phone calls are missing from the dashboard. $(echo "$OUT" | tail -2)"
 OUT=$(npx tsx scripts/send-alerts.ts 2>&1) || problem "$(echo "$OUT" | tail -1)"
 
-OUT=$(node scripts/check-backup.mjs 2>&1) || problem "if Retell refuses a call, our own setup can't answer it: $(echo "$OUT" | tail -1)"
+OUT=$(node scripts/check-backup.mjs 2>&1) || problem "the phone line needs a look: $(echo "$OUT" | tail -1)"
 
 if ! OUT=$(node scripts/build-knowledge.mjs .knowledge-next.md 2>&1); then
   problem "could not read the website's facts. $(echo "$OUT" | grep Error | head -1)"
   exit 1
 fi
-NOW=$(cat .knowledge-next.md knowledge.md lib/llm/openrouter.ts lib/retell.ts approved-answers.json lib/answers.ts | shasum | cut -c1-16)
-OUT=$(node scripts/check-answers.mjs .knowledge-next.md 2>&1) || problem "some approved phone answers are switched off until someone updates approved-answers.json. $(echo "$OUT" | head -3)"
+NOW=$(cat .knowledge-next.md knowledge.md lib/llm/openrouter.ts lib/llm/claude.ts lib/retell.ts | shasum | cut -c1-16)
 [ "$NOW" = "$(cat $STATE/published 2>/dev/null)" ] && { echo "phone agent: up to date"; exit $BAD; }
 # The same facts already failed: say so again, but don't pay for the test again.
 if [ "$NOW" = "$(cat $STATE/failed 2>/dev/null)" ]; then
@@ -39,9 +38,9 @@ if [ "$NOW" = "$(cat $STATE/failed 2>/dev/null)" ]; then
 fi
 
 echo "phone agent: something changed, testing"
-# On the model our own setup answers with: all 74 cases, about 30 cents. Cheaper
+# On the model that answers callers: all 108 cases, about 26 cents. Cheaper
 # ones (gpt-4.1-nano, gemini-2.5-flash-lite) failed 11 and 36 cases on 2026-12-31.
-if ! SITE_FACTS_FILE=.knowledge-next.md node scripts/test-agent.mjs --local openai/gpt-4.1-mini --retry --out $STATE/answers.md > $STATE/test.txt 2>&1; then
+if ! SITE_FACTS_FILE=.knowledge-next.md node scripts/test-agent.mjs --local claude-sonnet-5-6 --retry --out $STATE/answers.md > $STATE/test.txt 2>&1; then
   # A run that broke (network, credit) is tried again next time; a failed case is not.
   WHY=$(grep -E '^FAIL' $STATE/test.txt | head -4)
   if [ -n "$WHY" ] && ! grep -q '^ERROR' $STATE/test.txt; then
