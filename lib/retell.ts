@@ -87,7 +87,7 @@ const ANALYSIS_FIELDS = [
   { type: "string", name: "callback_number", description: "Callback phone number in E.164 format, if given.", examples: ["+14155551212"] },
   { type: "string", name: "message", description: "The message the caller wants passed along, in their own words." },
   { type: "string", name: "summary", description: "One or two sentence summary of the call." },
-  { type: "number", name: "spam_score", description: "0.0 = clearly a legitimate caller, 1.0 = clearly spam, a robocall, or a cold sales pitch BY THE CALLER. A caller asking about our prices or services is a customer: 0.0 to 0.1." },
+  { type: "number", name: "spam_score", description: "0.0 = clearly a legitimate caller, 1.0 = clearly spam, a robocall, or a cold sales pitch BY THE CALLER. A caller asking about our prices or services, or wanting to hire us or send us work, is a customer: 0.0 to 0.1." },
   { type: "string", name: "spam_reason", description: "One sentence explaining the spam score." },
   { type: "boolean", name: "is_spam", description: "True if this call is spam, a robocall, or an unsolicited cold sales pitch." },
 ]

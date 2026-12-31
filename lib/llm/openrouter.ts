@@ -7,6 +7,11 @@ export interface ChatMessage {
   content: string
 }
 
+// Reading a finished call: short, and nobody is waiting, so accuracy wins over
+// price (well under a cent). gpt-4.1-mini called a real buyer spam, and a call marked
+// spam is never emailed to anyone.
+const AFTER_CALL_MODEL = "openai/gpt-4.1"
+
 async function chatCompletion(
   messages: ChatMessage[],
   opts: { json?: boolean; maxTokens?: number; temperature?: number; model?: string; signal?: AbortSignal } = {},
@@ -123,7 +128,7 @@ export async function extractCallDetails(transcript: string): Promise<CallDetail
       },
       { role: "user", content: transcript || "(no transcript)" },
     ],
-    { json: true, maxTokens: 400, temperature: 0 },
+    { json: true, maxTokens: 400, temperature: 0, model: AFTER_CALL_MODEL },
   )
   return safeJson<CallDetails>(content, {
     caller_name: null,
@@ -157,6 +162,7 @@ export async function scoreSpam(transcript: string, fromNumber: string): Promise
           "",
           "Spam means the CALLER is selling or scamming. A caller asking about our prices, services,",
           "orders or invoices is a customer: score 0.0-0.1, however short the call.",
+          "So is anyone who wants to hire us or send us their own or their clients' work.",
           "",
           "Rubric:",
           "  0.0–0.2  Legitimate: caller wants a person, leaves a message, or asks a real question.",
@@ -170,7 +176,7 @@ export async function scoreSpam(transcript: string, fromNumber: string): Promise
       },
       { role: "user", content: `From: ${fromNumber}\n\nTranscript:\n${transcript || "(no transcript)"}` },
     ],
-    { json: true, maxTokens: 200, temperature: 0 },
+    { json: true, maxTokens: 200, temperature: 0, model: AFTER_CALL_MODEL },
   )
   const parsed = safeJson<{ spam_score: number; spam_reason: string | null }>(content, {
     spam_score: 0,
