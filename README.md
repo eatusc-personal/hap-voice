@@ -9,8 +9,8 @@ everything to a dashboard.
 
 Built to be **self-hosted and free** wherever possible: the codec, VAD, and
 speech-to-text run locally, and text-to-speech can too. The paid pieces are
-Twilio, the LLM (OpenRouter, any model you choose), and ElevenLabs or Retell AI
-if you opt into them.
+Twilio, the LLM (OpenRouter, any model you choose, or the Claude API), and
+ElevenLabs or Retell AI if you opt into them.
 
 ## The pipeline
 
@@ -160,7 +160,9 @@ local pipeline if Retell is down. Details: **[RETELL.md](RETELL.md)**.
 - **TTS → ElevenLabs** (paid, hosted): `TTS_PROVIDER=elevenlabs` +
   `ELEVENLABS_API_KEY`.
 - **LLM model:** `OPENROUTER_MODEL=...` (any OpenRouter model; fast+cheap is best
-  for live calls).
+  for live calls), or pick one on the Settings page. A `claude-...` model goes to
+  the Claude API and needs `ANTHROPIC_API_KEY`; keep `OPENROUTER_API_KEY` set,
+  since `openai/gpt-4.1-mini` is the backup when Claude fails.
 - **Bigger whisper model:** download `ggml-small.en.bin` and point `WHISPER_MODEL`
   at it for higher accuracy (a bit slower).
 
